@@ -4,11 +4,18 @@ import time
 
 import win32_glass as wg
 
-MICRO_TIPS = [
+MICRO_TIPS_ZH = [
     "起身走动，放松肩颈与手腕",
     "离开座椅活动一下，顺便喝口水",
     "远眺片刻，舒展肩背与双臂",
     "站立拉伸片刻，顺手做几组深呼吸",
+]
+
+MICRO_TIPS_EN = [
+    "Stand up, walk around, and relax shoulders & wrists",
+    "Step away from your desk and grab some water",
+    "Look into the distance and stretch your neck & back",
+    "Take a light stretch and a few slow deep breaths",
 ]
 
 
@@ -99,8 +106,12 @@ class ActivityTracker:
             rem_work = max(0, int(round(work_sec - self.active_sec)))
             rem_rest = max(0, int(round(break_sec - self.rest_elapsed_sec)))
             rem_snooze = max(0, int(round(self.snooze_until_wall - now_wall))) if self.phase == "snoozed" else 0
+            cfg = self._get_settings() or {}
+            lang = cfg.get("language", "zh")
+            tips = MICRO_TIPS_EN if lang == "en" else MICRO_TIPS_ZH
             return {
                 "enabled": enabled,
+                "language": lang,
                 "phase": self.phase,
                 "preview_active": self.preview_active,
                 "rest_mode": self.rest_mode,
@@ -120,9 +131,7 @@ class ActivityTracker:
                 "is_idle_paused": self.is_idle_paused,
                 "is_locked": self.is_locked,
                 "popup_visible": self.popup_visible or self.preview_active,
-                "tip": MICRO_TIPS[self.tip_index % len(MICRO_TIPS)].format(
-                    break_min=max(1, int(round(break_sec / 60.0)))
-                ),
+                "tip": tips[self.tip_index % len(tips)],
                 "note": note,
             }
 
@@ -216,7 +225,7 @@ class ActivityTracker:
                             self.phase = "reminding"
                             self.preview_active = False
                             self.rest_elapsed_sec = 0.0
-                            self.tip_index = (self.tip_index + 1) % len(MICRO_TIPS)
+                            self.tip_index = (self.tip_index + 1) % len(MICRO_TIPS_ZH)
                             self.popup_visible = True
 
                 elif self.phase == "snoozed":
@@ -302,7 +311,7 @@ class ActivityTracker:
             # Ignore preview request when a real reminder/rest popup is already active
             if not self.popup_visible:
                 self.preview_active = True
-                self.tip_index = (self.tip_index + 1) % len(MICRO_TIPS)
+                self.tip_index = (self.tip_index + 1) % len(MICRO_TIPS_ZH)
             cur_popup = self._effective_popup_locked()
             popup_changed = cur_popup != prev_popup
         self._emit_changes(popup_changed, cur_popup)

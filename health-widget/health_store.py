@@ -362,6 +362,9 @@ class HealthDataStore:
                 "stats": {
                     "done_count": 0,
                     "planned_workouts": 0,
+                    "days_remaining": 0,
+                    "last_schedule_date": "",
+                    "schedule_expiring": False,
                     "stand_breaks_today": int(
                         self._state.get("days", {}).get(today_iso, {}).get("stand_breaks", 0)
                     ),
@@ -482,6 +485,11 @@ class HealthDataStore:
                 result["schedule"] = schedule
                 result["stats"]["done_count"] = done_count
                 result["stats"]["planned_workouts"] = planned_workouts
+                future_rows = [it for it in schedule if it["iso_date"] >= today_iso]
+                days_rem = len(future_rows)
+                result["stats"]["days_remaining"] = days_rem
+                result["stats"]["last_schedule_date"] = schedule[-1]["date"] if schedule else ""
+                result["stats"]["schedule_expiring"] = days_rem <= 2
 
             # ---- Sheet 2: 身体状况 ----
             if "身体状况" in wb.sheetnames:

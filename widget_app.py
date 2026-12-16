@@ -708,6 +708,19 @@ class WidgetController:
         nxt = "light" if self._effective_dark() else "dark"
         return self.set_glass_theme(nxt)
 
+    def set_language(self, lang: str):
+        if lang not in ("zh", "en"):
+            return self.get_ui_state()
+        self.config.update(language=lang)
+        self._push_state()
+        if self.tray:
+            self.tray.update_menu()
+        return self.get_ui_state()
+
+    def cycle_language(self):
+        nxt = "en" if self.config.get("language", "zh") == "zh" else "zh"
+        return self.set_language(nxt)
+
     def is_autostart_enabled(self) -> bool:
         return wg.get_autostart_enabled()
 
@@ -879,6 +892,12 @@ class JsBridgeApi:
 
     def cycle_glass_theme(self):
         return self._c.cycle_glass_theme()
+
+    def set_language(self, lang):
+        return self._c.set_language(lang)
+
+    def cycle_language(self):
+        return self._c.cycle_language()
 
     def toggle_autostart(self):
         return self._c.toggle_autostart()

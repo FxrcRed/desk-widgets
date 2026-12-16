@@ -18,6 +18,7 @@
     include_history: false,
     glass_theme: "dark",
     effective_theme: "dark",
+    language: "zh",
     autostart: false,
     refreshing: false,
   };
@@ -25,6 +26,14 @@
   let expRange = "14";
   let expSrc = "all";
   let selExpDay = null;
+
+  function isEn() {
+    return hostState.language === "en";
+  }
+
+  function tr(zh, en) {
+    return isEn() ? en : zh;
+  }
 
   const TOOL_META = {
     cx: { name: "Codex", color: "var(--cx)" },
@@ -48,6 +57,12 @@
 
   function fmtTok(n) {
     if (!n) return "0";
+    if (isEn()) {
+      if (n >= 1e9) return (n / 1e9).toFixed(2) + " B";
+      if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2).replace(/\.0+$/, "") + " M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + " K";
+      return n.toLocaleString("en-US");
+    }
     if (n >= 1e8) return (n / 1e8).toFixed(2) + " 亿";
     if (n >= 1e4) return (n / 1e4).toFixed(n >= 1e6 ? 0 : 1).replace(/\.0$/, "") + " 万";
     return n.toLocaleString("zh-CN");
@@ -55,6 +70,12 @@
 
   function fmtAxis(n) {
     if (!n) return "0";
+    if (isEn()) {
+      if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
+      if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(0) + "K";
+      return String(Math.round(n));
+    }
     if (n >= 1e8) return (n / 1e8).toFixed(1).replace(/\.0$/, "") + "亿";
     if (n >= 1e4) return (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, "") + "万";
     if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k";
@@ -413,6 +434,9 @@
   document.getElementById("btn-history").addEventListener("click", () =>
     callStateAction((a) => a.toggle_include_history())
   );
+  document.getElementById("btn-lang").addEventListener("click", () =>
+    callStateAction((a) => a.cycle_language())
+  );
   document.getElementById("btn-theme").addEventListener("click", () =>
     callStateAction((a) => a.cycle_glass_theme())
   );
@@ -474,6 +498,7 @@
     else if (act === "toggle-mode") smoothSwitchMode();
     else if (act === "toggle-history") callStateAction((x) => x.toggle_include_history());
     else if (act === "cycle-theme") callStateAction((x) => x.cycle_glass_theme());
+    else if (act === "cycle-lang") callStateAction((x) => x.cycle_language());
     else if (act === "open-dashboard") a.open_desktop_dashboard();
     else if (act === "reset-geo") callStateAction((x) => x.reset_geometry());
     else if (act === "toggle-autostart") callStateAction((x) => x.toggle_autostart());
@@ -481,12 +506,60 @@
   });
 
   function syncContextMenuLabels() {
+    document.getElementById("ctx-lbl-refresh").textContent = tr("立即刷新统计", "Refresh Stats");
     document.getElementById("ctx-mode-text").textContent =
-      hostState.mode === "expanded" ? "收起为紧凑模式" : "展开详细视图";
+      hostState.mode === "expanded" ? tr("收起为紧凑模式", "Collapse to Compact") : tr("展开详细视图", "Expand Detailed View");
+    document.getElementById("ctx-lbl-hist").textContent = tr("含历史数据（Claude）", "Include Claude Archive");
+    document.getElementById("ctx-lbl-theme").textContent = tr("切换玻璃主题", "Switch Glass Theme");
+    document.getElementById("ctx-lbl-lang").textContent = tr("语言 / Language", "Language / 语言");
+    document.getElementById("ctx-lang-val").textContent = isEn() ? "EN" : "中文";
+    document.getElementById("ctx-lbl-dash").textContent = tr("打开桌面完整看板", "Open Full Dashboard");
+    document.getElementById("ctx-lbl-reset").textContent = tr("重置位置与尺寸", "Reset Position & Size");
+    document.getElementById("ctx-lbl-auto").textContent = tr("开机自动启动", "Launch at Startup");
+    document.getElementById("ctx-lbl-quit").textContent = tr("退出小组件", "Quit Widget");
     document.getElementById("ctx-chk-hist").textContent = hostState.include_history ? "✓" : "";
     document.getElementById("ctx-chk-auto").textContent = hostState.autostart ? "✓" : "";
-    const themeNames = { dark: "深色", light: "浅色", auto: "跟随系统" };
-    document.getElementById("ctx-theme-val").textContent = themeNames[hostState.glass_theme] || "深色";
+    const themeNames = isEn()
+      ? { dark: "Dark", light: "Light", auto: "System" }
+      : { dark: "深色", light: "浅色", auto: "跟随系统" };
+    document.getElementById("ctx-theme-val").textContent = themeNames[hostState.glass_theme] || (isEn() ? "Dark" : "深色");
+  }
+
+  function applyStaticI18n() {
+    document.documentElement.lang = isEn() ? "en" : "zh-CN";
+    document.getElementById("btn-history-label").textContent = tr("含 Claude", "With Claude");
+    document.getElementById("btn-lang-label").textContent = isEn() ? "中文" : "EN";
+    document.getElementById("compact-net-label").textContent = tr("净消耗", "Net");
+    document.getElementById("compact-chart-title").textContent = tr("近 7 天趋势", "Last 7 Days");
+    document.getElementById("exp-trend-title").textContent = tr("每日消耗趋势", "Daily Usage");
+    document.getElementById("exp-models-title").textContent = tr("Top 模型分布", "Top Models");
+    document.getElementById("exp-cache-title").textContent = tr("缓存命中与净消耗", "Cache Hit & Net Usage");
+    document.getElementById("btn-open-html").textContent = tr("完整看板 ↗", "Dashboard ↗");
+    const setTitle = (id, zh, en) => { const el = document.getElementById(id); if (el) el.title = tr(zh, en); };
+    setTitle("btn-history", "切换是否包含历史 Claude 数据", "Toggle Claude historical archive");
+    setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
+    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch glass theme");
+    setTitle("btn-refresh", "立即刷新 (F5)", "Refresh now (F5)");
+    setTitle("btn-mode", "展开 / 收起", "Expand / collapse");
+    setTitle("btn-close", "退出小组件", "Quit widget");
+    const rangeMap = isEn()
+      ? { "7": "7D", "14": "14D", "30": "30D", all: "All" }
+      : { "7": "7天", "14": "14天", "30": "30天", all: "全部" };
+    document.querySelectorAll("#exp-range-group .seg-btn").forEach((b) => {
+      b.textContent = rangeMap[b.dataset.range] || b.textContent;
+    });
+    const legendEl = document.getElementById("exp-cache-legend");
+    if (legendEl) {
+      legendEl.innerHTML = isEn()
+        ? `<span><i class="lg-dot" style="background:var(--c-cache)"></i>Cache Read</span>` +
+          `<span><i class="lg-dot" style="background:var(--c-write)"></i>Cache Write</span>` +
+          `<span><i class="lg-dot" style="background:var(--c-newin)"></i>New In</span>` +
+          `<span><i class="lg-dot" style="background:var(--c-out)"></i>Output</span>`
+        : `<span><i class="lg-dot" style="background:var(--c-cache)"></i>缓存读</span>` +
+          `<span><i class="lg-dot" style="background:var(--c-write)"></i>缓存写</span>` +
+          `<span><i class="lg-dot" style="background:var(--c-newin)"></i>新输入</span>` +
+          `<span><i class="lg-dot" style="background:var(--c-out)"></i>输出</span>`;
+    }
   }
 
   // ---- Apply Host State ----
@@ -497,7 +570,7 @@
 
     const scopePill = document.getElementById("scope-pill");
     scopePill.hidden = !hostState.include_history;
-    scopePill.textContent = "含 Claude";
+    scopePill.textContent = tr("含 Claude", "With Claude");
     scopePill.classList.toggle("with-hist", !!hostState.include_history);
 
     const histBtn = document.getElementById("btn-history");
@@ -520,6 +593,7 @@
     if (!hostState.include_history && expSrc === "cc") {
       expSrc = "all";
     }
+    applyStaticI18n();
     syncContextMenuLabels();
     if (tokenData) renderData();
   }
@@ -599,7 +673,8 @@
       } else {
         body += `<rect x="${x.toFixed(1)}" y="${(padT + ch - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--track-bg)" />`;
       }
-      body += `<text x="${center.toFixed(1)}" y="${H - 3}" text-anchor="middle" font-size="11" fill="${isToday ? "var(--fg)" : "var(--muted)"}" font-weight="${isToday ? "700" : "400"}">${isToday ? "今日" : escapeHtml(d.day.slice(8)) + "日"}</text>`;
+      const dayLabel = isToday ? tr("今日", "Now") : (isEn() ? escapeHtml(d.day.slice(8)) : escapeHtml(d.day.slice(8)) + "日");
+      body += `<text x="${center.toFixed(1)}" y="${H - 3}" text-anchor="middle" font-size="11" fill="${isToday ? "var(--fg)" : "var(--muted)"}" font-weight="${isToday ? "700" : "400"}">${dayLabel}</text>`;
       body += `</g>`;
     });
     defs += "</defs>";
@@ -609,7 +684,8 @@
     const byDay = Object.fromEntries(last7.map((d) => [d.day, d]));
     const readout = document.getElementById("compact-hover-readout");
     const sum7 = last7.reduce((s, x) => s + x.total, 0);
-    readout.textContent = last7.length ? `7日合计 ${fmtTok(sum7)}` : "";
+    const defaultReadout = last7.length ? `${tr("7日合计", "7d")} ${fmtTok(sum7)}` : "";
+    readout.textContent = defaultReadout;
 
     barsWrap.querySelectorAll(".bar-hit").forEach((el) => {
       el.addEventListener("mouseenter", () => {
@@ -618,7 +694,7 @@
         readout.textContent = `${d.day.slice(5)} · ${fmtTok(d.total)}`;
       });
       el.addEventListener("mouseleave", () => {
-        readout.textContent = `7日合计 ${fmtTok(sum7)}`;
+        readout.textContent = defaultReadout;
       });
     });
   }
@@ -639,9 +715,15 @@
     } else {
       todayValEl.textContent = formattedToday;
     }
-    todayValEl.title = `今日用量 · 更新于 ${shortTime(tokenData.generated_at)} · 昨日 ${fmtTok(yestVal)}`;
+    todayValEl.title = tr(
+      `今日用量 · 更新于 ${shortTime(tokenData.generated_at)} · 昨日 ${fmtTok(yestVal)}`,
+      `Today's usage · Updated ${shortTime(tokenData.generated_at)} · Yesterday ${fmtTok(yestVal)}`
+    );
     document.getElementById("compact-today-net").textContent = fmtTok(todayNet);
-    document.getElementById("compact-net-chip").title = `不含缓存读取的新输入 + 输出 · 昨日合计 ${fmtTok(yestVal)}`;
+    document.getElementById("compact-net-chip").title = tr(
+      `不含缓存读取的新输入 + 输出 · 昨日合计 ${fmtTok(yestVal)}`,
+      `New input + output (excl. cache read) · Yesterday ${fmtTok(yestVal)}`
+    );
 
     renderCompactBars();
 
@@ -656,7 +738,7 @@
         const barWidth = t.total > 0 ? Math.max(2, ratio) : 0;
         const m = TOOL_META[src];
         return `
-          <div class="tool-row" title="${m.name}：累计 ${fmtTok(t.total)} · 净消耗 ${fmtTok(t.net)}">
+          <div class="tool-row" title="${tr(`${m.name}：累计 ${fmtTok(t.total)} · 净消耗 ${fmtTok(t.net)}`, `${m.name}: Total ${fmtTok(t.total)} · Net ${fmtTok(t.net)}`)}">
             <div class="tool-name">
               <span class="dot" style="background:${m.color}"></span>
               <span>${m.name}</span>
@@ -688,28 +770,28 @@
 
     const kpis = [
       {
-        label: incHist ? "四家累计" : "活跃三家累计",
+        label: incHist ? tr("四家累计", "All-Time Total") : tr("活跃三家累计", "Active Total"),
         color: null,
         val: fmtTok(sumTotal),
-        sub: `净 ${fmtTok(sumNet)} · 今日 ${fmtTok(todayVal)}`,
+        sub: `${tr("净", "Net")} ${fmtTok(sumNet)} · ${tr("今日", "Today")} ${fmtTok(todayVal)}`,
       },
       {
         label: "Codex",
         color: "var(--cx)",
         val: fmtTok(tCx.total),
-        sub: `${pct(tCx.total, base)} · 净 ${fmtTok(tCx.net)}`,
+        sub: `${pct(tCx.total, base)} · ${tr("净", "Net")} ${fmtTok(tCx.net)}`,
       },
       {
         label: "Antigravity",
         color: "var(--ag)",
         val: fmtTok(tAg.total),
-        sub: `${pct(tAg.total, base)} · 净 ${fmtTok(tAg.net)}`,
+        sub: `${pct(tAg.total, base)} · ${tr("净", "Net")} ${fmtTok(tAg.net)}`,
       },
       {
         label: "DeepSeek",
         color: "var(--dsh)",
         val: fmtTok(tDsh.total),
-        sub: `${pct(tDsh.total, base)} · 净 ${fmtTok(tDsh.net)}`,
+        sub: `${pct(tDsh.total, base)} · ${tr("净", "Net")} ${fmtTok(tDsh.net)}`,
       },
     ];
     if (incHist) {
@@ -717,7 +799,7 @@
         label: "Claude",
         color: "var(--cc)",
         val: fmtTok(tCc.total),
-        sub: `${pct(tCc.total, base)} · 净 ${fmtTok(tCc.net)}`,
+        sub: `${pct(tCc.total, base)} · ${tr("净", "Net")} ${fmtTok(tCc.net)}`,
       });
     }
 
@@ -745,7 +827,7 @@
       .join("");
 
     const srcs = [
-      ["all", "全部"],
+      ["all", tr("全部", "All")],
       ["cx", "Codex"],
       ["ag", "AG"],
       ["dsh", "DS"],
@@ -882,7 +964,7 @@
         readoutEl.textContent = "";
         return;
       }
-      const bits = [`<strong>${escapeHtml(d.day)}</strong>`, `合计 <strong>${fmtTok(d.total)}</strong>`];
+      const bits = [`<strong>${escapeHtml(d.day)}</strong>`, `${tr("合计", "Total")} <strong>${fmtTok(d.total)}</strong>`];
       if (d.cx) bits.push(`CX ${fmtTok(d.cx)}`);
       if (d.ag) bits.push(`AG ${fmtTok(d.ag)}`);
       if (d.dsh) bits.push(`DS ${fmtTok(d.dsh)}`);
@@ -951,13 +1033,13 @@
           <div class="cache-item">
             <div class="cache-head">
               <span>${name}</span>
-              <span class="cache-hit">命中 ${pCR.toFixed(1)}% · 净 ${fmtTok(t.net)}</span>
+              <span class="cache-hit">${tr("命中", "Hit")} ${pCR.toFixed(1)}% · ${tr("净", "Net")} ${fmtTok(t.net)}</span>
             </div>
             <div class="cache-bar">
-              ${t.cache_read > 0 ? `<div style="width:${pCR.toFixed(2)}%;background:var(--c-cache)" title="缓存读 ${fmtTok(t.cache_read)}"></div>` : ""}
-              ${t.cache_write > 0 ? `<div style="width:${Math.max(1, pCW).toFixed(2)}%;background:var(--c-write)" title="缓存写 ${fmtTok(t.cache_write)}"></div>` : ""}
-              ${t.new_in > 0 ? `<div style="width:${Math.max(1, pNI).toFixed(2)}%;background:var(--c-newin)" title="新输入 ${fmtTok(t.new_in)}"></div>` : ""}
-              ${t.out > 0 ? `<div style="width:${Math.max(1, pOU).toFixed(2)}%;background:var(--c-out)" title="输出 ${fmtTok(t.out)}"></div>` : ""}
+              ${t.cache_read > 0 ? `<div style="width:${pCR.toFixed(2)}%;background:var(--c-cache)" title="${tr("缓存读", "Cache Read")} ${fmtTok(t.cache_read)}"></div>` : ""}
+              ${t.cache_write > 0 ? `<div style="width:${Math.max(1, pCW).toFixed(2)}%;background:var(--c-write)" title="${tr("缓存写", "Cache Write")} ${fmtTok(t.cache_write)}"></div>` : ""}
+              ${t.new_in > 0 ? `<div style="width:${Math.max(1, pNI).toFixed(2)}%;background:var(--c-newin)" title="${tr("新输入", "New Input")} ${fmtTok(t.new_in)}"></div>` : ""}
+              ${t.out > 0 ? `<div style="width:${Math.max(1, pOU).toFixed(2)}%;background:var(--c-out)" title="${tr("输出", "Output")} ${fmtTok(t.out)}"></div>` : ""}
             </div>
           </div>
         `;

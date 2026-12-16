@@ -599,7 +599,7 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
 }
 .pelvic-row {
   display: grid;
-  grid-template-columns: 70px 1fr 30px;
+  grid-template-columns: minmax(70px, auto) 1fr 30px;
   align-items: center;
   gap: 8px;
   font-size: var(--fs-body);
@@ -610,6 +610,7 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   font-weight: 400;
   color: var(--fg-soft);
   white-space: nowrap;

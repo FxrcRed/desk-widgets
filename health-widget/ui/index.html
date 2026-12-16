@@ -38,7 +38,7 @@
       <header id="drag-bar" class="top-bar">
         <div class="brand-cluster">
           <span id="status-dot" class="status-dot" title="Excel 自动监测同步中"></span>
-          <span class="brand-title">每日运动</span>
+          <span id="brand-title" class="brand-title">每日运动</span>
           <span id="date-pill" class="date-subtle">--</span>
         </div>
 
@@ -48,7 +48,10 @@
             <span id="btn-privacy-label">隐私遮罩</span>
           </button>
           <button id="btn-open-excel" class="glass-pill-btn expanded-only" title="用 Excel 打开原表">
-            <span>表格 ↗</span>
+            <span id="btn-open-excel-label">表格 ↗</span>
+          </button>
+          <button id="btn-lang" class="glass-pill-btn expanded-only" title="Switch Language / 切换中英文">
+            <span id="btn-lang-label">EN</span>
           </button>
           <button id="btn-theme" class="icon-btn expanded-only" title="切换深色 / 浅色玻璃">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none">
@@ -91,7 +94,7 @@
         <!-- Stand-up Timer Inset Card -->
         <section id="compact-timer-card" class="glass-inset compact-timer-card">
           <div class="card-mini-head">
-            <span class="mini-title">久坐起身</span>
+            <span id="compact-timer-title" class="mini-title">久坐起身</span>
           </div>
           <div class="timer-center-row">
             <div class="timer-digits">
@@ -156,22 +159,23 @@
 
     <!-- Liquid Glass Context Menu -->
     <div id="ctx-menu" class="ctx-menu" hidden>
-      <button class="ctx-item" data-action="refresh"><span>刷新表格与壁纸</span><span class="ctx-k">F5</span></button>
+      <button class="ctx-item" data-action="refresh"><span id="ctx-lbl-refresh">刷新表格与壁纸</span><span class="ctx-k">F5</span></button>
       <button class="ctx-item" data-action="toggle-mode"><span id="ctx-mode-text">展开详细视图</span></button>
       <div class="ctx-sep"></div>
       <button class="ctx-item" data-action="start-break"><span id="ctx-start-break-text">立即站起来休息 5 分钟</span></button>
-      <button class="ctx-item" data-action="preview-popup"><span>预览置顶提醒条</span></button>
-      <button class="ctx-item" data-action="reset-timer"><span>重置连续用电脑计时</span></button>
-      <button class="ctx-item" data-action="toggle-reminder"><span>开启久坐起身提醒</span><span id="ctx-chk-rem" class="ctx-chk"></span></button>
+      <button class="ctx-item" data-action="preview-popup"><span id="ctx-lbl-preview">预览置顶提醒条</span></button>
+      <button class="ctx-item" data-action="reset-timer"><span id="ctx-lbl-reset-timer">重置连续用电脑计时</span></button>
+      <button class="ctx-item" data-action="toggle-reminder"><span id="ctx-lbl-rem">开启久坐起身提醒</span><span id="ctx-chk-rem" class="ctx-chk"></span></button>
       <div class="ctx-sep"></div>
-      <button id="ctx-privacy-item" class="ctx-item expanded-only" data-action="toggle-privacy"><span>隐私遮罩</span><span id="ctx-chk-priv" class="ctx-chk"></span></button>
-      <button class="ctx-item" data-action="cycle-theme"><span>切换玻璃主题</span><span id="ctx-theme-val" class="ctx-k">深色</span></button>
-      <button class="ctx-item" data-action="open-excel"><span>打开 Excel 原表</span><span class="ctx-k">↗</span></button>
+      <button id="ctx-privacy-item" class="ctx-item expanded-only" data-action="toggle-privacy"><span id="ctx-lbl-priv">隐私遮罩</span><span id="ctx-chk-priv" class="ctx-chk"></span></button>
+      <button class="ctx-item" data-action="cycle-theme"><span id="ctx-lbl-theme">切换玻璃主题</span><span id="ctx-theme-val" class="ctx-k">深色</span></button>
+      <button class="ctx-item" data-action="cycle-lang"><span id="ctx-lbl-lang">语言 / Language</span><span id="ctx-lang-val" class="ctx-k">中文</span></button>
+      <button class="ctx-item" data-action="open-excel"><span id="ctx-lbl-excel">打开 Excel 原表</span><span class="ctx-k">↗</span></button>
       <div class="ctx-sep"></div>
-      <button class="ctx-item" data-action="reset-geo"><span>重置位置与尺寸</span></button>
-      <button class="ctx-item" data-action="toggle-autostart"><span>开机自动启动</span><span id="ctx-chk-auto" class="ctx-chk"></span></button>
+      <button class="ctx-item" data-action="reset-geo"><span id="ctx-lbl-geo">重置位置与尺寸</span></button>
+      <button class="ctx-item" data-action="toggle-autostart"><span id="ctx-lbl-auto">开机自动启动</span><span id="ctx-chk-auto" class="ctx-chk"></span></button>
       <div class="ctx-sep"></div>
-      <button class="ctx-item danger" data-action="quit"><span>退出小组件</span></button>
+      <button class="ctx-item danger" data-action="quit"><span id="ctx-lbl-quit">退出小组件</span></button>
     </div>
   </div>
 

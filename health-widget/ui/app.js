@@ -19,6 +19,7 @@
     mode: "compact",
     glass_theme: "dark",
     effective_theme: "dark",
+    language: "zh",
     privacy_mask: true,
     reminder_enabled: true,
     work_minutes: 40,
@@ -27,6 +28,40 @@
     autostart: false,
     refreshing: false,
   };
+
+  function isEn() {
+    return hostState.language === "en";
+  }
+  function tr(zh, en) {
+    return isEn() ? en : zh;
+  }
+  function fmtDur(raw) {
+    if (!raw || raw === "—") return "";
+    if (!isEn()) return raw;
+    if (raw === "全天") return "All day";
+    const m = String(raw).match(/^(\d+(?:\.\d+)?)\s*分钟$/);
+    if (m) return `${m[1]} min`;
+    return raw;
+  }
+  function fmtWeekday(wk) {
+    if (!isEn()) return wk || "";
+    const map = { 周一: "Mon", 周二: "Tue", 周三: "Wed", 周四: "Thu", 周五: "Fri", 周六: "Sat", 周日: "Sun" };
+    return map[wk] || wk || "";
+  }
+  function localizePlanShort(title) {
+    const clean = shortCompactPlan(title);
+    if (!isEn()) return clean;
+    if (/^力量\s*A/i.test(clean)) return "Strength A";
+    if (/^力量\s*B/i.test(clean)) return "Strength B";
+    if (clean.includes("有氧") && clean.includes("拉伸")) return "Cardio & Stretch";
+    if (clean.includes("有氧") && clean.includes("核心")) return "Cardio & Core";
+    if (clean.includes("有氧")) return "Cardio";
+    if (clean.includes("快走")) return "Brisk Walk";
+    if (clean.includes("慢跑")) return "Easy Run";
+    if (clean.includes("门诊") || clean.includes("预约")) return "Appointment";
+    if (clean.includes("休息")) return "Rest Day";
+    return clean;
+  }
   let healthData = null;
   let trackerState = {
     enabled: true,
@@ -398,7 +433,7 @@
       }
       return null;
     } catch (_) {
-      showToast("操作失败");
+      showToast(tr("操作失败", "Action failed"));
       return null;
     }
   }
@@ -408,6 +443,9 @@
   document.getElementById("btn-close").addEventListener("click", () => api()?.quit_app());
   document.getElementById("btn-theme").addEventListener("click", () =>
     callStateAction((a) => a.cycle_glass_theme())
+  );
+  document.getElementById("btn-lang").addEventListener("click", () =>
+    callStateAction((a) => a.cycle_language())
   );
   document.getElementById("btn-privacy").addEventListener("click", async () => {
     const st = await callStateAction((a) => a.toggle_privacy_mask());
@@ -420,24 +458,24 @@
   });
   document.getElementById("btn-open-excel").addEventListener("click", async () => {
     const res = await api()?.open_excel();
-    if (res && !res.ok) showToast(res.error || "无法打开表格");
+    if (res && !res.ok) showToast(res.error || tr("无法打开表格", "Failed to open workbook"));
   });
 
   document.getElementById("btn-compact-done").addEventListener("click", async () => {
-    if (!healthData?.ok) { showToast("表格未就绪，请先刷新"); return; }
+    if (!healthData?.ok) { showToast(tr("表格未就绪，请先刷新", "Workbook not ready, refresh first")); return; }
     const row = healthData.today_row;
     if (!row) return;
     const res = await api()?.toggle_day_done(row.row, !row.done, healthData.file_version, row.raw_date_key);
-    if (res && !res.ok) showToast(res.error || "保存失败", 3500);
-    else showToast(row.done ? "已取消今日完成" : "今日训练已打卡 ✓");
+    if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
+    else showToast(row.done ? tr("已取消今日完成", "Marked incomplete") : tr("今日训练已打卡 ✓", "Workout checked ✓"));
   });
 
   document.getElementById("compact-pelvic-row").addEventListener("click", async () => {
-    if (!healthData?.ok) { showToast("表格未就绪，请先刷新"); return; }
+    if (!healthData?.ok) { showToast(tr("表格未就绪，请先刷新", "Workbook not ready, refresh first")); return; }
     const row = healthData.today_row;
     if (!row) return;
     const res = await api()?.step_pelvic_count(row.row, row.iso_date, 1, healthData.file_version, row.raw_date_key);
-    if (res && !res.ok) showToast(res.error || "保存失败", 3500);
+    if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
   });
 
   document.getElementById("btn-compact-break").addEventListener("click", async () => {
@@ -447,7 +485,7 @@
   document.getElementById("btn-compact-reset").addEventListener("click", async () => {
     const t = await api()?.reset_work_timer();
     if (t) window.onTrackerUpdate(t);
-    showToast("连续用电脑计时已重置");
+    showToast(tr("连续用电脑计时已重置", "Work timer reset"));
   });
 
   document.querySelectorAll("#exp-tab-group .seg-btn").forEach((btn) => {
@@ -491,7 +529,7 @@
     else if (act === "toggle-mode") smoothSwitchMode();
     else if (act === "start-break") a.start_break_now();
     else if (act === "preview-popup") a.preview_reminder();
-    else if (act === "reset-timer") { await a.reset_work_timer(); showToast("计时已重置"); }
+    else if (act === "reset-timer") { await a.reset_work_timer(); showToast(tr("计时已重置", "Timer reset")); }
     else if (act === "toggle-reminder") callStateAction((x) => x.toggle_reminder_enabled());
     else if (act === "toggle-privacy") {
       if (hostState.mode !== "expanded") return;
@@ -503,6 +541,7 @@
       }
     }
     else if (act === "cycle-theme") callStateAction((x) => x.cycle_glass_theme());
+    else if (act === "cycle-lang") callStateAction((x) => x.cycle_language());
     else if (act === "open-excel") a.open_excel();
     else if (act === "reset-geo") callStateAction((x) => x.reset_geometry());
     else if (act === "toggle-autostart") callStateAction((x) => x.toggle_autostart());
@@ -511,15 +550,55 @@
 
   function syncContextMenuLabels() {
     const breakMin = hostState.break_minutes || 5;
+    document.getElementById("ctx-lbl-refresh").textContent = tr("刷新表格与壁纸", "Refresh Plan & Wallpaper");
     document.getElementById("ctx-mode-text").textContent =
-      hostState.mode === "expanded" ? "收起为紧凑模式" : "展开详细视图";
+      hostState.mode === "expanded" ? tr("收起为紧凑模式", "Collapse to Compact") : tr("展开详细视图", "Expand Detailed View");
     document.getElementById("ctx-start-break-text").textContent =
-      `立即站起来休息 ${breakMin} 分钟`;
+      tr(`立即站起来休息 ${breakMin} 分钟`, `Start ${breakMin}m Stand-Up Break`);
+    document.getElementById("ctx-lbl-preview").textContent = tr("预览置顶提醒条", "Preview Break Popup");
+    document.getElementById("ctx-lbl-reset-timer").textContent = tr("重置连续用电脑计时", "Reset Work Timer");
+    document.getElementById("ctx-lbl-rem").textContent = tr("开启久坐起身提醒", "Stand-Up Reminder");
+    document.getElementById("ctx-lbl-priv").textContent = tr("隐私遮罩", "Privacy Mask");
+    document.getElementById("ctx-lbl-theme").textContent = tr("切换玻璃主题", "Switch Glass Theme");
+    document.getElementById("ctx-lbl-lang").textContent = tr("语言 / Language", "Language / 语言");
+    document.getElementById("ctx-lang-val").textContent = isEn() ? "EN" : "中文";
+    document.getElementById("ctx-lbl-excel").textContent = tr("打开 Excel 原表", "Open Excel Workbook");
+    document.getElementById("ctx-lbl-geo").textContent = tr("重置位置与尺寸", "Reset Position & Size");
+    document.getElementById("ctx-lbl-auto").textContent = tr("开机自动启动", "Launch at Startup");
+    document.getElementById("ctx-lbl-quit").textContent = tr("退出小组件", "Quit Widget");
     document.getElementById("ctx-chk-rem").textContent = hostState.reminder_enabled ? "✓" : "";
     document.getElementById("ctx-chk-priv").textContent = isEffectiveMasked() ? "✓" : "";
     document.getElementById("ctx-chk-auto").textContent = hostState.autostart ? "✓" : "";
-    const names = { dark: "深色", light: "浅色", auto: "跟随系统" };
-    document.getElementById("ctx-theme-val").textContent = names[hostState.glass_theme] || "深色";
+    const names = isEn()
+      ? { dark: "Dark", light: "Light", auto: "System" }
+      : { dark: "深色", light: "浅色", auto: "跟随系统" };
+    document.getElementById("ctx-theme-val").textContent = names[hostState.glass_theme] || (isEn() ? "Dark" : "深色");
+  }
+
+  function applyStaticI18n() {
+    document.documentElement.lang = isEn() ? "en" : "zh-CN";
+    document.getElementById("brand-title").textContent = tr("每日运动", "Daily Health");
+    document.getElementById("compact-timer-title").textContent = tr("久坐起身", "Stand-Up Timer");
+    document.getElementById("btn-compact-break").textContent = tr("休息", "Break");
+    document.getElementById("btn-compact-reset").textContent = tr("重置", "Reset");
+    document.getElementById("btn-open-excel-label").textContent = tr("表格 ↗", "Excel ↗");
+    document.getElementById("btn-lang-label").textContent = isEn() ? "中文" : "EN";
+    const setTitle = (id, zh, en) => { const el = document.getElementById(id); if (el) el.title = tr(zh, en); };
+    setTitle("btn-privacy", "展开态隐私遮罩开关（收起或重启自动重新遮罩）", "Toggle privacy mask (auto-relocks on collapse or restart)");
+    setTitle("btn-open-excel", "用 Excel 打开原表", "Open Excel workbook");
+    setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
+    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch glass theme");
+    setTitle("btn-refresh", "刷新表格与壁纸 (F5)", "Refresh workbook & wallpaper (F5)");
+    setTitle("btn-mode", "展开 / 收起详细视图", "Expand / collapse view");
+    setTitle("btn-close", "退出小组件", "Quit widget");
+    setTitle("btn-compact-done", "点击打卡 / 取消完成", "Toggle workout completion");
+    setTitle("compact-pelvic-row", "点击 +1（满目标自动清零）", "Click to increment (+1)");
+    const tabMap = isEn()
+      ? { schedule: "Schedule", exercises: "Exercises", conditions: "Body Notes", settings: "Settings" }
+      : { schedule: "近期日程", exercises: "动作清单", conditions: "身体状况", settings: "提醒设置" };
+    document.querySelectorAll("#exp-tab-group .seg-btn").forEach((b) => {
+      b.textContent = tabMap[b.dataset.tab] || b.textContent;
+    });
   }
 
   // ---- Apply State ----
@@ -532,7 +611,7 @@
     const privLbl = document.getElementById("btn-privacy-label");
     const masked = isEffectiveMasked();
     privBtn.classList.toggle("unlocked", !masked);
-    privLbl.textContent = masked ? "隐私遮罩" : "已显全部";
+    privLbl.textContent = masked ? tr("隐私遮罩", "Privacy On") : tr("已显全部", "Unlocked");
 
     const dot = document.getElementById("status-dot");
     const refIcon = document.getElementById("icon-refresh");
@@ -549,6 +628,7 @@
         `<path d="M12 4.5H15.5V8M8 15.5H4.5V12M15.3 4.7L11 9M4.7 15.3L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
 
+    applyStaticI18n();
     syncContextMenuLabels();
     renderData(forceFullTab);
   }
@@ -567,52 +647,55 @@
     const statusEl = document.getElementById("compact-timer-status");
     const timerCard = document.getElementById("compact-timer-card");
     if (timerCard) {
-      timerCard.title = `今日已起身休息 ${t.today_breaks || 0} 次 · 悬停可快速休息或重置`;
+      timerCard.title = tr(
+        `今日已起身休息 ${t.today_breaks || 0} 次 · 悬停可快速休息或重置`,
+        `${t.today_breaks || 0} breaks today · hover for Break / Reset`
+      );
     }
 
     if (bigEl && capEl && fill && statusEl) {
       if (!t.enabled || t.phase === "paused") {
-        bigEl.textContent = "已暂停";
+        bigEl.textContent = tr("已暂停", "Paused");
         capEl.textContent = "";
         fill.style.width = "0%";
         fill.className = "timer-fill";
-        statusEl.textContent = "右键开启";
+        statusEl.textContent = tr("右键开启", "Off");
       } else if (t.phase === "resting") {
         bigEl.textContent = fmtMMSS(t.remaining_rest_sec);
         capEl.textContent = `/ ${fmtMMSS(t.break_sec)}`;
         fill.style.width = `${Math.max(4, t.rest_progress_pct)}%`;
         fill.className = "timer-fill rest";
-        statusEl.textContent = "站立休息中";
+        statusEl.textContent = tr("站立休息中", "Standing");
       } else if (t.phase === "reminding") {
         bigEl.textContent = fmtMMSS(t.work_sec);
-        capEl.textContent = "已到点";
+        capEl.textContent = tr("已到点", "Due");
         fill.style.width = "100%";
         fill.className = "timer-fill warn";
-        statusEl.textContent = `站起来 ${breakMin} 分钟`;
+        statusEl.textContent = tr(`站起来 ${breakMin} 分钟`, `Stand ${breakMin}m`);
       } else if (t.phase === "snoozed") {
         bigEl.textContent = fmtMMSS(t.remaining_snooze_sec);
-        capEl.textContent = "延后中";
+        capEl.textContent = tr("延后中", "Snoozed");
         fill.style.width = "100%";
         fill.className = "timer-fill warn";
-        statusEl.textContent = "延后倒计时";
+        statusEl.textContent = tr("延后倒计时", "Snoozed");
       } else if (t.phase === "done_flash") {
-        bigEl.textContent = "已完成 ✓";
+        bigEl.textContent = tr("已完成 ✓", "Done ✓");
         capEl.textContent = "";
         fill.style.width = "100%";
         fill.className = "timer-fill rest";
-        statusEl.textContent = `今日已休 ${t.today_breaks || 0} 次`;
+        statusEl.textContent = tr(`今日已休 ${t.today_breaks || 0} 次`, `${t.today_breaks || 0} breaks`);
       } else {
         bigEl.textContent = fmtMMSS(t.active_sec);
         capEl.textContent = `/ ${fmtMMSS(t.work_sec)}`;
         fill.style.width = `${Math.min(100, t.progress_pct)}%`;
         fill.className = t.progress_pct >= 85 ? "timer-fill warn" : "timer-fill";
         if (t.note) {
-          statusEl.textContent = "已重新计时";
+          statusEl.textContent = tr("已重新计时", "Reset");
         } else if (t.is_idle_paused) {
-          statusEl.textContent = "离座暂停";
+          statusEl.textContent = tr("离座暂停", "Away");
         } else {
           const leftMin = Math.max(1, Math.ceil(t.remaining_work_sec / 60));
-          statusEl.textContent = `${leftMin} 分钟后`;
+          statusEl.textContent = tr(`${leftMin} 分钟后`, `in ${leftMin}m`);
         }
       }
     }
@@ -621,33 +704,38 @@
     const expSub = document.getElementById("exp-timer-sub");
     const expFill = document.getElementById("exp-timer-fill");
     const expBreakBtn = document.getElementById("exp-btn-break");
-    if (expBreakBtn) expBreakBtn.textContent = "休息";
+    const expResetBtn = document.getElementById("exp-btn-reset");
+    if (expBreakBtn) expBreakBtn.textContent = tr("休息", "Break");
+    if (expResetBtn) expResetBtn.textContent = tr("重置", "Reset");
     if (expVal && expSub && expFill) {
       if (!t.enabled || t.phase === "paused") {
-        expVal.innerHTML = `<span>已暂停</span>`;
-        expSub.textContent = "可在提醒设置中开启";
+        expVal.innerHTML = `<span>${tr("已暂停", "Paused")}</span>`;
+        expSub.textContent = tr("可在提醒设置中开启", "Enable in Settings");
         expFill.style.width = "0%";
         expFill.className = "timer-fill";
       } else if (t.phase === "resting") {
         expVal.innerHTML = `<span>${fmtMMSS(t.remaining_rest_sec)}</span><span class="exp-kpi-unit">/ ${fmtMMSS(t.break_sec)}</span>`;
-        expSub.textContent = `站立休息中 · 已休 ${t.today_breaks || 0} 次`;
+        expSub.textContent = tr(`站立休息中 · 已休 ${t.today_breaks || 0} 次`, `Standing · ${t.today_breaks || 0} done`);
         expFill.style.width = `${Math.max(4, t.rest_progress_pct)}%`;
         expFill.className = "timer-fill rest";
       } else if (t.phase === "reminding") {
-        expVal.innerHTML = `<span>${fmtMMSS(t.work_sec)}</span><span class="exp-kpi-unit">已到点</span>`;
-        expSub.textContent = `请起身活动 ${breakMin} 分钟`;
+        expVal.innerHTML = `<span>${fmtMMSS(t.work_sec)}</span><span class="exp-kpi-unit">${tr("已到点", "Due")}</span>`;
+        expSub.textContent = tr(`请起身活动 ${breakMin} 分钟`, `Stand for ${breakMin} min`);
         expFill.style.width = "100%";
         expFill.className = "timer-fill warn";
       } else if (t.phase === "snoozed") {
-        expVal.innerHTML = `<span>${fmtMMSS(t.remaining_snooze_sec)}</span><span class="exp-kpi-unit">延后中</span>`;
-        expSub.textContent = `今日已休 ${t.today_breaks || 0} 次`;
+        expVal.innerHTML = `<span>${fmtMMSS(t.remaining_snooze_sec)}</span><span class="exp-kpi-unit">${tr("延后中", "Snoozed")}</span>`;
+        expSub.textContent = tr(`今日已休 ${t.today_breaks || 0} 次`, `${t.today_breaks || 0} breaks today`);
         expFill.style.width = "100%";
         expFill.className = "timer-fill warn";
       } else {
         expVal.innerHTML = `<span>${fmtMMSS(t.active_sec)}</span><span class="exp-kpi-unit">/ ${fmtMMSS(t.work_sec)}</span>`;
         expSub.textContent = t.is_idle_paused
-          ? `离座暂停 · 休 ${t.today_breaks || 0} 次`
-          : `${Math.max(1, Math.ceil(t.remaining_work_sec / 60))} 分钟后 · 休 ${t.today_breaks || 0} 次`;
+          ? tr(`离座暂停 · 休 ${t.today_breaks || 0} 次`, `Away · ${t.today_breaks || 0} breaks`)
+          : tr(
+              `${Math.max(1, Math.ceil(t.remaining_work_sec / 60))} 分钟后 · 休 ${t.today_breaks || 0} 次`,
+              `in ${Math.max(1, Math.ceil(t.remaining_work_sec / 60))}m · ${t.today_breaks || 0} breaks`
+            );
         expFill.style.width = `${Math.min(100, t.progress_pct)}%`;
         expFill.className = t.progress_pct >= 85 ? "timer-fill warn" : "timer-fill";
       }
@@ -659,10 +747,12 @@
     const today = healthData.today_row;
     const datePill = document.getElementById("date-pill");
     if (hostState.mode === "expanded") {
-      datePill.textContent = today ? `${today.date} ${today.weekday}` : (healthData.today_mmdd || "--");
+      datePill.textContent = today
+        ? `${today.date} ${fmtWeekday(today.weekday)}`
+        : (healthData.today_mmdd || "--");
       renderExpanded(forceFullTab);
     } else {
-      const dur = today && today.duration_masked && today.duration_masked !== "—" ? today.duration_masked : "";
+      const dur = today ? fmtDur(today.duration_masked) : "";
       const dateStr = today ? today.date : (healthData.today_mmdd || "");
       datePill.textContent = dur ? `${dateStr} · ${dur}` : dateStr;
       renderCompact();
@@ -689,18 +779,18 @@
     const alertsWrap = document.getElementById("compact-alerts-row");
 
     if (!healthData.ok) {
-      titleEl.textContent = "读取失败";
+      titleEl.textContent = tr("读取失败", "Load Error");
       titleEl.title = healthData.error || "";
       doneBtn.disabled = true;
       doneBtn.classList.remove("done");
       doneIco.textContent = "!";
-      doneTxt.textContent = "异常";
-      pLabel.textContent = "日常放松";
+      doneTxt.textContent = tr("异常", "Error");
+      pLabel.textContent = tr("日常放松", "Stretch");
       pVal.textContent = "--";
       pSegs.innerHTML = `<span class="p-seg"></span><span class="p-seg"></span><span class="p-seg"></span>`;
       alertsWrap.innerHTML = `
-        <div class="note-row-left"><span class="dot" style="background:var(--c-red)"></span><span>表格异常</span></div>
-        <div class="note-row-right">点右上角刷新重试</div>
+        <div class="note-row-left"><span class="dot" style="background:var(--c-red)"></span><span>${tr("表格异常", "Workbook Error")}</span></div>
+        <div class="note-row-right">${tr("点右上角刷新重试", "Click refresh")}</div>
       `;
       return;
     }
@@ -708,37 +798,49 @@
     doneBtn.disabled = false;
     const today = healthData.today_row;
     if (today) {
-      const fullPlan = today.plan_masked || "未安排";
-      titleEl.textContent = shortCompactPlan(fullPlan);
+      const fullPlan = today.plan_masked || tr("未安排", "Unplanned");
+      titleEl.textContent = localizePlanShort(fullPlan);
       const safeDetail = !today.detail_sensitive ? today.detail : "";
       titleEl.title = safeDetail ? `${fullPlan} · ${safeDetail}` : fullPlan;
 
       doneBtn.classList.toggle("done", !!today.done);
       doneIco.textContent = today.done ? "✓" : "○";
-      doneTxt.textContent = today.done ? "已完成" : "打卡";
+      doneTxt.textContent = today.done ? tr("已完成", "Done") : tr("打卡", "Check");
     } else {
-      titleEl.textContent = "今日无课";
-      titleEl.title = "展开可查看完整表格";
+      titleEl.textContent = tr("今日无课", "No Plan");
+      titleEl.title = tr("展开可查看完整表格或续排下一周期", "Expand to review or plan next cycle");
       doneBtn.classList.remove("done");
       doneIco.textContent = "○";
-      doneTxt.textContent = "打卡";
+      doneTxt.textContent = tr("打卡", "Check");
     }
 
     const count = today ? today.pelvic_count : 0;
     const target = Math.max(1, Math.min(10, today ? today.pelvic_target : 3));
-    pLabel.textContent = "日常放松";
+    pLabel.textContent = tr("日常放松", "Stretch");
     pVal.textContent = `${count}/${target}`;
     pSegs.innerHTML = Array.from({ length: target }, (_, i) =>
       `<span class="p-seg ${i < count ? "filled" : ""}"></span>`
     ).join("");
 
-    // Single calm neutral bottom row (strict privacy: never pair body-part terms with clinic appointment)
+    // Mode A schedule-expiry hint + privacy-safe appointment row
+    const stats = healthData.stats || {};
     const clinic = healthData.upcoming_clinic;
-    if (clinic) {
+    if (stats.schedule_expiring) {
+      const dRem = Number(stats.days_remaining || 0);
+      const label = dRem <= 0 ? tr("课表已到期", "Plan Ended") : tr("课表将到期", "Plan Ending");
+      const right = dRem <= 0 ? tr("请排下一期", "Plan next") : tr(`剩 ${dRem} 天`, `${dRem}d left`);
+      alertsWrap.innerHTML = `
+        <div class="note-row-left" title="${tr("当前周期课表即将结束，建议复盘并规划下一周期", "Current schedule cycle is ending soon")}">
+          <span class="dot" style="background:var(--c-orange)"></span>
+          <span>${label}</span>
+        </div>
+        <div class="note-row-right">${right}</div>
+      `;
+    } else if (clinic) {
       alertsWrap.innerHTML = `
         <div class="note-row-left">
           <span class="dot" style="background:var(--c-blue)"></span>
-          <span>下次预约</span>
+          <span>${tr("下次预约", "Next Appt")}</span>
         </div>
         <div class="note-row-right">${escapeHtml(clinic.date)}</div>
       `;
@@ -746,9 +848,9 @@
       alertsWrap.innerHTML = `
         <div class="note-row-left">
           <span class="dot" style="background:var(--c-green)"></span>
-          <span>活动提醒</span>
+          <span>${tr("活动提醒", "On Track")}</span>
         </div>
-        <div class="note-row-right">按计划推进</div>
+        <div class="note-row-right">${tr("按计划推进", "Follow plan")}</div>
       `;
     }
   }
@@ -761,9 +863,9 @@
     if (!healthData.ok) {
       kpiGrid.innerHTML = `
         <div class="glass-inset exp-kpi" style="grid-column: 1 / -1;">
-          <div class="exp-kpi-lbl"><span class="dot" style="background:var(--c-red)"></span>Excel 数据读取失败</div>
-          <div class="exp-kpi-val" style="font-size:15px;">${escapeHtml(healthData.error || "请检查表格文件")}</div>
-          <div class="exp-kpi-sub">写回入口已自动锁定，请确认daily_plan.xlsx 存在且未损坏后点击右上角刷新。</div>
+          <div class="exp-kpi-lbl"><span class="dot" style="background:var(--c-red)"></span>${tr("Excel 数据读取失败", "Workbook Load Failed")}</div>
+          <div class="exp-kpi-val" style="font-size:15px;">${escapeHtml(healthData.error || tr("请检查表格文件", "Check workbook file"))}</div>
+          <div class="exp-kpi-sub">${tr("写回入口已自动锁定，请确认daily_plan.xlsx 存在且未损坏后点击右上角刷新。", "Write-back is locked. Check that the Excel workbook exists and click Refresh.")}</div>
         </div>
       `;
       if (forceFullTab || masked || !isUserEditing()) {
@@ -772,7 +874,7 @@
         editingBaseVersion = null;
         document.getElementById("exp-tab-tools").innerHTML = "";
         document.getElementById("exp-tab-body").innerHTML =
-          `<div class="masked-card"><span>无法读取 ${escapeHtml(healthData.excel_path || "daily_plan.xlsx")}</span></div>`;
+          `<div class="masked-card"><span>${tr("无法读取", "Cannot read")} ${escapeHtml(healthData.excel_path || "daily_plan.xlsx")}</span></div>`;
       }
       return;
     }
@@ -780,38 +882,46 @@
     const today = healthData.today_row;
     const stats = healthData.stats || {};
     const clinic = healthData.upcoming_clinic;
-    const fullToday = today ? (masked ? today.plan_masked : today.plan) : "今日无安排";
-    const shortToday = today ? shortCompactPlan(fullToday) : "今日无课";
-    const rawDur = today ? (masked ? today.duration_masked : today.duration) : "—";
-    const durMeta = rawDur && rawDur !== "—" ? ` · ${rawDur}` : "";
+    const fullToday = today ? (masked ? today.plan_masked : today.plan) : tr("今日无安排", "No workout planned");
+    const shortToday = today ? localizePlanShort(fullToday) : tr("今日无课", "No Plan");
+    const rawDur = today ? fmtDur(masked ? today.duration_masked : today.duration) : "";
+    const durMeta = rawDur ? ` · ${rawDur}` : "";
     const pCount = today ? today.pelvic_count : 0;
     const pTarget = today ? today.pelvic_target : 3;
-    const pLbl = masked ? "日常放松" : "核心放松";
+    const pLbl = masked ? tr("日常放松", "Stretch") : tr("核心放松", "Core Reset");
     const handAlert = (healthData.safe_alerts || [])[0];
-    const focusTitle = clinic ? `预约 ${clinic.date}` : (handAlert ? handAlert.label : "状态平稳");
-    const focusSub = clinic
-      ? (masked ? "下次日程提醒" : clinic.plan)
-      : (handAlert ? handAlert.short : "按计划循序渐进");
+    let focusTitle, focusSub;
+    if (stats.schedule_expiring) {
+      const dRem = Number(stats.days_remaining || 0);
+      focusTitle = dRem <= 0 ? tr("课表已到期", "Plan Ended") : tr(`课表剩 ${dRem} 天`, `${dRem}d Left`);
+      focusSub = tr("建议复盘并续排下一周期", "Review & schedule next cycle");
+    } else if (clinic) {
+      focusTitle = tr(`预约 ${clinic.date}`, `Appt ${clinic.date}`);
+      focusSub = masked ? tr("下次日程提醒", "Upcoming appointment") : clinic.plan;
+    } else {
+      focusTitle = handAlert ? handAlert.label : tr("状态平稳", "On Track");
+      focusSub = handAlert ? handAlert.short : tr("按计划循序渐进", "Progress steadily");
+    }
 
     kpiGrid.innerHTML = `
       <div class="glass-inset exp-kpi">
         <div class="exp-kpi-head">
-          <span class="exp-kpi-lbl"><span class="dot" style="background:var(--c-green)"></span>今日计划${escapeHtml(durMeta)}</span>
-          ${today ? `<button id="exp-btn-done" class="done-chip ${today.done ? "done" : ""}" style="padding:2px 9px;">${today.done ? "✓ 已完成" : "○ 打卡"}</button>` : ""}
+          <span class="exp-kpi-lbl"><span class="dot" style="background:var(--c-green)"></span>${tr("今日计划", "Today")}${escapeHtml(durMeta)}</span>
+          ${today ? `<button id="exp-btn-done" class="done-chip ${today.done ? "done" : ""}" style="padding:2px 9px;">${today.done ? tr("✓ 已完成", "✓ Done") : tr("○ 打卡", "○ Check")}</button>` : ""}
         </div>
         <div class="exp-kpi-val" title="${escapeHtml(fullToday)}">
           <span>${escapeHtml(shortToday)}</span>
         </div>
         <div class="exp-kpi-actions">
           <button id="exp-btn-pelvic" class="exp-text-btn" style="padding-left:0;">${escapeHtml(pLbl)} ${pCount}/${pTarget}</button>
-          <span class="exp-kpi-sub">已完成 ${stats.done_count || 0}/${stats.planned_workouts || 0}</span>
+          <span class="exp-kpi-sub">${tr("已完成", "Done")} ${stats.done_count || 0}/${stats.planned_workouts || 0}</span>
         </div>
       </div>
 
       <div class="glass-inset exp-kpi">
         <div class="exp-kpi-head">
-          <span class="exp-kpi-lbl"><span class="dot" style="background:var(--c-blue)"></span>久坐起身</span>
-          <button id="exp-btn-preview" class="exp-text-btn" title="预览置顶提醒条（不影响计时）">预览 ↗</button>
+          <span class="exp-kpi-lbl"><span class="dot" style="background:var(--c-blue)"></span>${tr("久坐起身", "Stand-Up")}</span>
+          <button id="exp-btn-preview" class="exp-text-btn" title="${tr("预览置顶提醒条（不影响计时）", "Preview popup without changing timer")}">${tr("预览 ↗", "Preview ↗")}</button>
         </div>
         <div id="exp-timer-val" class="exp-kpi-val">--</div>
         <div class="timer-track" style="height:5px;">
@@ -820,15 +930,15 @@
         <div class="exp-kpi-actions">
           <span id="exp-timer-sub" class="exp-kpi-sub"></span>
           <div class="exp-timer-btns">
-            <button id="exp-btn-break" class="micro-pill">休息</button>
-            <button id="exp-btn-reset" class="micro-pill">重置</button>
+            <button id="exp-btn-break" class="micro-pill">${tr("休息", "Break")}</button>
+            <button id="exp-btn-reset" class="micro-pill">${tr("重置", "Reset")}</button>
           </div>
         </div>
       </div>
 
       <div class="glass-inset exp-kpi">
         <div class="exp-kpi-head">
-          <span class="exp-kpi-lbl"><span class="dot" style="background:var(--c-orange)"></span>近期重点</span>
+          <span class="exp-kpi-lbl"><span class="dot" style="background:var(--c-orange)"></span>${tr("近期重点", "Focus")}</span>
         </div>
         <div class="exp-kpi-val" title="${escapeHtml(focusTitle)}"><span>${escapeHtml(focusTitle)}</span></div>
         <div class="exp-kpi-sub" title="${escapeHtml(focusSub)}">${escapeHtml(focusSub)}</div>
@@ -838,19 +948,19 @@
     document.getElementById("exp-btn-done")?.addEventListener("click", async () => {
       if (!today) return;
       const res = await api()?.toggle_day_done(today.row, !today.done, healthData.file_version, today.raw_date_key);
-      if (res && !res.ok) showToast(res.error || "保存失败", 3500);
-      else showToast(today.done ? "已取消完成" : "已写回表格 ✓");
+      if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
+      else showToast(today.done ? tr("已取消完成", "Marked incomplete") : tr("已写回表格 ✓", "Saved to Excel ✓"));
     });
     document.getElementById("exp-btn-pelvic")?.addEventListener("click", async () => {
       if (!today) return;
       const res = await api()?.step_pelvic_count(today.row, today.iso_date, 1, healthData.file_version, today.raw_date_key);
-      if (res && !res.ok) showToast(res.error || "保存失败", 3500);
+      if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
     });
     document.getElementById("exp-btn-preview")?.addEventListener("click", () => api()?.preview_reminder());
     document.getElementById("exp-btn-break")?.addEventListener("click", () => api()?.start_break_now());
     document.getElementById("exp-btn-reset")?.addEventListener("click", async () => {
       await api()?.reset_work_timer();
-      showToast("连续用电脑计时已重置");
+      showToast(tr("连续用电脑计时已重置", "Work timer reset"));
     });
 
     // Preserve active inline editor / settings inputs on background refresh
@@ -872,21 +982,21 @@
       body.innerHTML = rows
         .map((r) => {
           const title = masked ? r.plan_masked : r.plan;
-          const durText = masked ? r.duration_masked : r.duration;
+          const durText = fmtDur(masked ? r.duration_masked : r.duration) || "—";
           const noteText =
             masked && r.note_sensitive
-              ? "••••（隐私已遮罩）"
-              : (r.note || (masked && r.detail_sensitive ? "••••（隐私已遮罩）" : r.detail));
+              ? tr("••••（隐私已遮罩）", "•••• (masked)")
+              : (r.note || (masked && r.detail_sensitive ? tr("••••（隐私已遮罩）", "•••• (masked)") : r.detail));
           const canEdit = !masked || !r.any_sensitive;
           const isEditing = canEdit && editingScheduleRow === r.row;
           let html = `
             <div class="sched-row ${r.is_today ? "today" : ""} ${r.done ? "done" : ""}">
-              <button class="chk-btn ${r.done ? "checked" : ""}" data-done-row="${r.row}" data-done-val="${r.done ? "1" : "0"}" data-date-key="${escapeHtml(r.raw_date_key)}" title="勾选完成">${r.done ? "✓" : ""}</button>
-              <div class="sched-date">${escapeHtml(r.date)}<span class="wk">${escapeHtml(r.weekday)}</span></div>
+              <button class="chk-btn ${r.done ? "checked" : ""}" data-done-row="${r.row}" data-done-val="${r.done ? "1" : "0"}" data-date-key="${escapeHtml(r.raw_date_key)}" title="${tr("勾选完成", "Toggle done")}">${r.done ? "✓" : ""}</button>
+              <div class="sched-date">${escapeHtml(r.date)}<span class="wk">${escapeHtml(fmtWeekday(r.weekday))}</span></div>
               <div class="sched-plan" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
               <div class="sched-dur">${escapeHtml(durText)}</div>
               <div class="sched-note" title="${escapeHtml(noteText)}">${escapeHtml(noteText)}</div>
-              <button class="edit-icon-btn" data-edit-sched="${r.row}" data-sens="${r.any_sensitive ? "1" : "0"}" title="${canEdit ? "编辑此日安排并写回 Excel" : "私密行需先解锁隐私遮罩再编辑"}">${canEdit ? `<svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M11.2 2.8l2 2L5.5 12.5 3 13l.5-2.5 7.7-7.7z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>` : `<svg viewBox="0 0 16 16" width="11" height="11" fill="none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>`}</button>
+              <button class="edit-icon-btn" data-edit-sched="${r.row}" data-sens="${r.any_sensitive ? "1" : "0"}" title="${canEdit ? tr("编辑此日安排并写回 Excel", "Edit row & save to Excel") : tr("私密行需先解锁隐私遮罩再编辑", "Unlock privacy mask to edit")}">${canEdit ? `<svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M11.2 2.8l2 2L5.5 12.5 3 13l.5-2.5 7.7-7.7z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>` : `<svg viewBox="0 0 16 16" width="11" height="11" fill="none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>`}</button>
             </div>
           `;
           if (isEditing) {
@@ -894,26 +1004,26 @@
               <div class="inline-editor">
                 <div class="editor-grid">
                   <div class="editor-field">
-                    <label>训练内容（${escapeHtml(r.date)} ${escapeHtml(r.weekday)}）</label>
+                    <label>${tr("训练内容", "Workout")} (${escapeHtml(r.date)} ${escapeHtml(fmtWeekday(r.weekday))})</label>
                     <input id="ed-plan" class="glass-input" value="${escapeHtml(r.plan)}" />
                   </div>
                   <div class="editor-field">
-                    <label>时长</label>
+                    <label>${tr("时长", "Duration")}</label>
                     <input id="ed-dur" class="glass-input" value="${escapeHtml(r.duration)}" />
                   </div>
                 </div>
                 <div class="editor-field">
-                  <label>备注</label>
-                  <input id="ed-note" class="glass-input" value="${escapeHtml(r.note)}" placeholder="记录实际状态、跳过原因等..." />
+                  <label>${tr("备注", "Notes")}</label>
+                  <input id="ed-note" class="glass-input" value="${escapeHtml(r.note)}" placeholder="${tr("记录实际状态、跳过原因等...", "Actual status, skip reason, notes...")}" />
                 </div>
                 <div class="editor-actions">
                   <label class="editor-chk">
                     <input id="ed-done" type="checkbox" ${r.done ? "checked" : ""} />
-                    <span>标记为已完成（✓）</span>
+                    <span>${tr("标记为已完成（✓）", "Mark as completed (✓)")}</span>
                   </label>
                   <div class="btn-group">
-                    <button id="ed-cancel" class="micro-pill">取消</button>
-                    <button id="ed-save" class="primary-pill" data-date-key="${escapeHtml(r.raw_date_key)}">保存写回 Excel</button>
+                    <button id="ed-cancel" class="micro-pill">${tr("取消", "Cancel")}</button>
+                    <button id="ed-save" class="primary-pill" data-date-key="${escapeHtml(r.raw_date_key)}">${tr("保存写回 Excel", "Save to Excel")}</button>
                   </div>
                 </div>
               </div>
@@ -929,14 +1039,14 @@
           const cur = btn.dataset.doneVal === "1";
           const dk = btn.dataset.dateKey;
           const res = await api()?.toggle_day_done(row, !cur, healthData.file_version, dk);
-          if (res && !res.ok) showToast(res.error || "保存失败", 3500);
-          else showToast(!cur ? "已写回完成状态 ✓" : "已取消完成");
+          if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
+          else showToast(!cur ? tr("已写回完成状态 ✓", "Saved as completed ✓") : tr("已取消完成", "Marked incomplete"));
         });
       });
       body.querySelectorAll("[data-edit-sched]").forEach((btn) => {
         btn.addEventListener("click", () => {
           if (masked && btn.dataset.sens === "1") {
-            showToast("该行含隐私信息，请先点右上角“隐私遮罩”解锁后再编辑");
+            showToast(tr("该行含隐私信息，请先点右上角“隐私遮罩”解锁后再编辑", "Row contains masked notes — unlock Privacy first"));
             return;
           }
           const row = Number(btn.dataset.editSched);
@@ -952,7 +1062,7 @@
       });
       document.getElementById("ed-save")?.addEventListener("click", async (ev) => {
         if (!healthData?.ok || !editingBaseVersion) {
-          showToast("表格未就绪，请先刷新后再保存", 3200);
+          showToast(tr("表格未就绪，请先刷新后再保存", "Workbook not ready, refresh first"), 3200);
           return;
         }
         const dk = ev.currentTarget.dataset.dateKey;
@@ -964,11 +1074,11 @@
           editingScheduleRow, plan, dur, note, done, editingBaseVersion, dk
         );
         if (res && !res.ok) {
-          showToast(res.error || "写回失败", 3500);
+          showToast(res.error || tr("写回失败", "Write-back failed"), 3500);
         } else {
           editingScheduleRow = null;
           editingBaseVersion = null;
-          showToast("已安全写回 Excel ✓");
+          showToast(tr("已安全写回 Excel ✓", "Saved safely to Excel ✓"));
           renderExpandedTab();
         }
       });
@@ -982,10 +1092,11 @@
 
     if (activeTab === "exercises") {
       const todayGroup = healthData.today_row?.ex_group || "";
+      const todayGroupLabel = todayGroup ? localizePlanShort(todayGroup) : "";
       const filters = [
-        ["today", todayGroup ? `今日(${todayGroup})` : "全部"],
-        ["all", "全部动作"],
-        ["avoid", "现在避免"],
+        ["today", todayGroup ? tr(`今日(${todayGroup})`, `Today (${todayGroupLabel})`) : tr("全部", "All")],
+        ["all", tr("全部动作", "All Moves")],
+        ["avoid", tr("现在避免", "Avoid")],
       ];
       toolsWrap.innerHTML = `
         <div class="segmented">
@@ -1029,7 +1140,7 @@
         if (avoids.length) {
           parts.push(`
             <div class="group-block">
-              <div class="group-title"><span class="dot" style="background:var(--c-orange)"></span>现在避免</div>
+              <div class="group-title"><span class="dot" style="background:var(--c-orange)"></span>${tr("现在避免", "Avoid For Now")}</div>
               ${avoids.map((it) => `
                 <div class="ex-item avoid">
                   <div class="ex-name">${escapeHtml(it.name)}</div>
@@ -1042,16 +1153,16 @@
         }
       }
       if (masked && hiddenExCount > 0) {
-        parts.push(`<div class="masked-card"><span>另有 ${hiddenExCount} 项含隐私备注的动作已遮罩，解锁隐私遮罩可查看</span></div>`);
+        parts.push(`<div class="masked-card"><span>${tr(`另有 ${hiddenExCount} 项含隐私备注的动作已遮罩，解锁隐私遮罩可查看`, `${hiddenExCount} masked items hidden — unlock Privacy to view`)}</span></div>`);
       }
-      body.innerHTML = parts.join("") || `<div class="masked-card">暂无匹配动作</div>`;
+      body.innerHTML = parts.join("") || `<div class="masked-card">${tr("暂无匹配动作", "No matching exercises")}</div>`;
       return;
     }
 
     if (activeTab === "conditions") {
       toolsWrap.innerHTML = masked
-        ? `<button id="btn-unlock-cond" class="micro-pill">解锁私密项</button>`
-        : `<button id="btn-lock-cond" class="micro-pill">重新遮罩</button>`;
+        ? `<button id="btn-unlock-cond" class="micro-pill">${tr("解锁私密项", "Unlock Masked")}</button>`
+        : `<button id="btn-lock-cond" class="micro-pill">${tr("重新遮罩", "Relock Mask")}</button>`;
       const togglePriv = async () => {
         const st = await callStateAction((a) => a.toggle_privacy_mask());
         if (st && st.privacy_mask) editingConditionRow = null;
@@ -1078,7 +1189,7 @@
             <div class="cond-card">
               <div class="cond-head">
                 <span class="cond-name">${escapeHtml(c.name)}</span>
-                <button class="edit-icon-btn" data-edit-cond="${c.row}" title="更新身体状况并写回 Excel">✎</button>
+                <button class="edit-icon-btn" data-edit-cond="${c.row}" title="${tr("更新身体状况并写回 Excel", "Edit note & save to Excel")}">✎</button>
               </div>
               <div class="cond-status">${escapeHtml(c.status)}</div>
               <div class="cond-action">${escapeHtml(c.action)}</div>
@@ -1088,18 +1199,18 @@
             htmlParts.push(`
               <div class="inline-editor">
                 <div class="editor-field">
-                  <label>现在的情况（${escapeHtml(c.name)}）</label>
+                  <label>${tr("现在的情况", "Current Status")} (${escapeHtml(c.name)})</label>
                   <input id="ed-c-status" class="glass-input" value="${escapeHtml(c.status)}" />
                 </div>
                 <div class="editor-field">
-                  <label>训练处理 / 待办</label>
+                  <label>${tr("训练处理 / 待办", "Training Action / Next Step")}</label>
                   <input id="ed-c-action" class="glass-input" value="${escapeHtml(c.action)}" />
                 </div>
                 <div class="editor-actions">
                   <span></span>
                   <div class="btn-group">
-                    <button id="ed-c-cancel" class="micro-pill">取消</button>
-                    <button id="ed-c-save" class="primary-pill" data-cond-name="${escapeHtml(c.name)}">保存写回 Excel</button>
+                    <button id="ed-c-cancel" class="micro-pill">${tr("取消", "Cancel")}</button>
+                    <button id="ed-c-save" class="primary-pill" data-cond-name="${escapeHtml(c.name)}">${tr("保存写回 Excel", "Save to Excel")}</button>
                   </div>
                 </div>
               </div>
@@ -1112,8 +1223,8 @@
       if (masked && hiddenCount > 0) {
         htmlParts.push(`
           <div class="masked-card">
-            <span>另有 ${hiddenCount} 条个人私密健康记录已自动遮罩（收起或重启后自动重新遮罩）</span>
-            <button id="btn-reveal-inline" class="micro-pill">显示全部</button>
+            <span>${tr(`另有 ${hiddenCount} 条个人私密健康记录已自动遮罩（收起或重启后自动重新遮罩）`, `${hiddenCount} private health notes masked (auto-relocks on collapse or restart)`)}</span>
+            <button id="btn-reveal-inline" class="micro-pill">${tr("显示全部", "Show All")}</button>
           </div>
         `);
       } else if (!masked && healthData.condition_footer) {
@@ -1137,7 +1248,7 @@
       });
       document.getElementById("ed-c-save")?.addEventListener("click", async (ev) => {
         if (!healthData?.ok || !editingBaseVersion) {
-          showToast("表格未就绪，请先刷新后再保存", 3200);
+          showToast(tr("表格未就绪，请先刷新后再保存", "Workbook not ready, refresh first"), 3200);
           return;
         }
         const cname = ev.currentTarget.dataset.condName;
@@ -1146,11 +1257,11 @@
         const res = await api()?.update_condition_row(
           editingConditionRow, st, act, editingBaseVersion, cname
         );
-        if (res && !res.ok) showToast(res.error || "写回失败", 3500);
+        if (res && !res.ok) showToast(res.error || tr("写回失败", "Write-back failed"), 3500);
         else {
           editingConditionRow = null;
           editingBaseVersion = null;
-          showToast("身体状况已写回 Excel ✓");
+          showToast(tr("身体状况已写回 Excel ✓", "Body note saved to Excel ✓"));
           renderExpandedTab();
         }
       });
@@ -1158,48 +1269,55 @@
     }
 
     if (activeTab === "settings") {
-      toolsWrap.innerHTML = `<button id="btn-open-folder" class="micro-pill">打开数据文件夹</button>`;
+      toolsWrap.innerHTML = `<button id="btn-open-folder" class="micro-pill">${tr("打开数据文件夹", "Open Data Folder")}</button>`;
       document.getElementById("btn-open-folder")?.addEventListener("click", () => api()?.open_data_folder());
 
       body.innerHTML = `
         <div class="setting-row">
           <div>
-            <div class="cond-name">久坐起身提醒</div>
-            <div class="cond-action">监测 Windows 键鼠活跃度与锁屏状态，离座或锁屏满休息时长自动清零</div>
+            <div class="cond-name">${tr("久坐起身提醒", "Stand-Up Break Reminder")}</div>
+            <div class="cond-action">${tr("监测 Windows 键鼠活跃度与锁屏状态，离座或锁屏满休息时长自动清零", "Tracks keyboard/mouse activity & lock screen; auto-resets when away for a full break")}</div>
           </div>
           <button id="set-toggle-rem" class="${hostState.reminder_enabled ? "green-pill" : "micro-pill"}">
-            ${hostState.reminder_enabled ? "已开启" : "已暂停"}
+            ${hostState.reminder_enabled ? tr("已开启", "Enabled") : tr("已暂停", "Paused")}
           </button>
         </div>
 
         <div class="settings-grid">
           <div class="setting-card">
-            <label for="set-work-min">连续用电脑（10–120 分钟）</label>
+            <label for="set-work-min">${tr("连续用电脑（10–120 分钟）", "Active work (10–120 min)")}</label>
             <input id="set-work-min" class="glass-input" type="number" min="10" max="120" value="${hostState.work_minutes || 40}" />
           </div>
           <div class="setting-card">
-            <label for="set-break-min">站立休息（1–30 分钟）</label>
+            <label for="set-break-min">${tr("站立休息（1–30 分钟）", "Stand break (1–30 min)")}</label>
             <input id="set-break-min" class="glass-input" type="number" min="1" max="30" value="${hostState.break_minutes || 5}" />
           </div>
           <div class="setting-card">
-            <label for="set-snooze-min">延后提醒（1–30 分钟）</label>
+            <label for="set-snooze-min">${tr("延后提醒（1–30 分钟）", "Snooze (1–30 min)")}</label>
             <input id="set-snooze-min" class="glass-input" type="number" min="1" max="30" value="${hostState.snooze_minutes || 10}" />
           </div>
         </div>
 
         <div class="setting-row">
           <div class="btn-group">
-            <button id="set-save-intervals" class="primary-pill">保存时长设置</button>
-            <button id="set-preview-popup" class="micro-pill">预览置顶提醒条</button>
+            <button id="set-save-intervals" class="primary-pill">${tr("保存时长设置", "Save Intervals")}</button>
+            <button id="set-preview-popup" class="micro-pill">${tr("预览置顶提醒条", "Preview Popup")}</button>
           </div>
-          <button id="set-toggle-auto" class="${hostState.autostart ? "green-pill" : "micro-pill"}">
-            ${hostState.autostart ? "开机自启：开" : "开机自启：关"}
-          </button>
+          <div class="btn-group">
+            <button id="set-toggle-lang" class="micro-pill">${isEn() ? "Language: EN" : "语言：中文"}</button>
+            <button id="set-toggle-auto" class="${hostState.autostart ? "green-pill" : "micro-pill"}">
+              ${hostState.autostart ? tr("开机自启：开", "Autostart: On") : tr("开机自启：关", "Autostart: Off")}
+            </button>
+          </div>
         </div>
       `;
 
       document.getElementById("set-toggle-rem")?.addEventListener("click", async () => {
         const st = await callStateAction((a) => a.toggle_reminder_enabled());
+        if (st) renderExpandedTab();
+      });
+      document.getElementById("set-toggle-lang")?.addEventListener("click", async () => {
+        const st = await callStateAction((a) => a.cycle_language());
         if (st) renderExpandedTab();
       });
       document.getElementById("set-toggle-auto")?.addEventListener("click", async () => {
@@ -1214,12 +1332,12 @@
         const b = Math.round(Number(document.getElementById("set-break-min").value));
         const s = Math.round(Number(document.getElementById("set-snooze-min").value));
         if (!Number.isFinite(w) || w < 10 || w > 120 || !Number.isFinite(b) || b < 1 || b > 30 || !Number.isFinite(s) || s < 1 || s > 30) {
-          showToast("请输入有效范围：工作 10–120 分，休息/延后 1–30 分", 3200);
+          showToast(tr("请输入有效范围：工作 10–120 分，休息/延后 1–30 分", "Valid range: work 10–120m, break/snooze 1–30m"), 3200);
           return;
         }
         const st = await callStateAction((a) => a.update_reminder_intervals(w, b, s));
         if (st) {
-          showToast(`已保存：每 ${st.work_minutes} 分钟提醒站立 ${st.break_minutes} 分钟`);
+          showToast(tr(`已保存：每 ${st.work_minutes} 分钟提醒站立 ${st.break_minutes} 分钟`, `Saved: ${st.work_minutes}m work -> ${st.break_minutes}m break`));
           renderExpandedTab();
         }
       });
@@ -1246,7 +1364,7 @@
     const changed = healthData && data.file_version && healthData.file_version && data.file_version !== healthData.file_version;
     healthData = data;
     if (changed && isUserEditing() && (editingScheduleRow !== null || editingConditionRow !== null)) {
-      showToast("原表已更新，保存时如冲突请取消后重试", 3000);
+      showToast(tr("原表已更新，保存时如冲突请取消后重试", "Workbook changed externally; cancel and reopen if save conflicts"), 3000);
     }
     renderData(false);
   };

@@ -21,7 +21,7 @@
 
 ## Included Widgets
 
-Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-aliased corners, pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, Dark / Light / Auto themes, and silent auto-start).
+Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-aliased corners, pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, Dark / Light / Auto themes, live **中文 / English** switching, and silent auto-start).
 
 ### 1. AI Token Widget (Root Directory)
 - **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
@@ -33,7 +33,7 @@ Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-ali
   <img src="assets/preview-health.png" alt="Daily Health & Stand-Up Reminder Widget — Expanded Planner, Compact Card & Break Popup" width="100%" />
 </div>
 
-- **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` included out of the box), with automatic rolling backups, optimistic version checks, and formula protection.
+- **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` included out of the box), with automatic rolling backups, optimistic version checks, formula protection, and a gentle **plan-ending reminder** when 2 or fewer scheduled days remain.
 - **Smart 40m → 5m Stand-Up Break Reminder** — Monitors real active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection. Resets automatically if you step away for 5+ minutes; when 40 active minutes are reached, displays a **topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) that never steals keyboard focus.
 - **Session-Only Privacy Mask** — Automatically masks sensitive schedule notes, appointments, and health entries in desktop compact mode and on startup; unlock temporarily inside expanded view (auto-relocks on collapse).
 
@@ -60,7 +60,7 @@ pip install -r requirements.txt
 
 - **Drag top bar** to move · **Double-click top bar** to expand / collapse
 - **Drag edges or corners** to resize smoothly in 8 directions (compact min `228×240`)
-- **Right-click** or use the **system tray** for theme, privacy mask, break preview, reset, and Windows auto-start · **`F5`** to refresh
+- **Right-click**, use the **system tray**, or click **`EN / 中文`** in expanded view for language, theme, privacy mask, break preview, reset, and Windows auto-start · **`F5`** to refresh
 
 ## Privacy
 

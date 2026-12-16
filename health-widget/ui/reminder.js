@@ -45,57 +45,65 @@
     const btnSnooze = document.getElementById("btn-snooze");
     const btnSkip = document.getElementById("btn-skip");
 
+    const en = t.language === "en";
     const workMin = t.work_minutes || Math.max(1, Math.round((t.work_sec || 2400) / 60));
-    const breakMin = t.break_minutes || Math.max(1, Math.round((t.break_sec || 300) / 60));
     const snoozeMin = t.snooze_minutes || 10;
 
-    btnSnooze.textContent = `延后 ${snoozeMin} 分钟`;
+    btnSnooze.textContent = en ? `Snooze ${snoozeMin}m` : `延后 ${snoozeMin} 分钟`;
 
     if (t.preview_active && t.phase !== "reminding" && t.phase !== "resting" && t.phase !== "done_flash") {
       dot.className = "rem-dot";
-      title.textContent = "预览 · 该起来活动了";
+      title.textContent = en ? "Preview · Time to Stand Up" : "预览 · 该起来活动了";
       clock.textContent = fmtMMSS(t.break_sec || 300);
-      tip.textContent = `预览模式（不影响当前计时）· 满 ${workMin} 分钟提醒`;
+      tip.textContent = en
+        ? `Preview mode (timer unchanged) · prompts every ${workMin}m`
+        : `预览模式（不影响当前计时）· 满 ${workMin} 分钟提醒`;
       fill.className = "rem-fill";
       fill.style.width = "100%";
       btnStart.hidden = false;
-      btnStart.textContent = "开始休息";
+      btnStart.textContent = en ? "Start Break" : "开始休息";
       btnSnooze.hidden = true;
-      btnSkip.textContent = "关闭预览";
+      btnSkip.textContent = en ? "Close Preview" : "关闭预览";
       return;
     }
 
     if (t.phase === "resting") {
       dot.className = "rem-dot rest";
-      title.textContent = t.rest_mode === "auto" ? "已识别离座休息中" : "站立休息中";
+      title.textContent = en
+        ? (t.rest_mode === "auto" ? "Away Break Detected" : "Standing Break")
+        : (t.rest_mode === "auto" ? "已识别离座休息中" : "站立休息中");
       clock.textContent = fmtMMSS(t.remaining_rest_sec);
-      tip.textContent = t.tip || "起身走动，放松肩颈与手腕";
+      tip.textContent = t.tip || (en ? "Stand up, relax shoulders & wrists" : "起身走动，放松肩颈与手腕");
       fill.className = "rem-fill rest";
       fill.style.width = `${Math.max(4, t.rest_progress_pct || 0)}%`;
       btnStart.hidden = true;
       btnSnooze.hidden = false;
-      btnSkip.textContent = "提前结束";
+      btnSkip.textContent = en ? "End Early" : "提前结束";
     } else if (t.phase === "done_flash") {
       dot.className = "rem-dot rest";
-      title.textContent = "休息完成 · 欢迎回来";
+      title.textContent = en ? "Break Complete · Welcome Back" : "休息完成 · 欢迎回来";
       clock.textContent = "00:00";
-      tip.textContent = `今日已完成 ${t.today_breaks || 0} 次起身休息，已重新计时`;
+      tip.textContent = en
+        ? `${t.today_breaks || 0} breaks completed today — timer restarted`
+        : `今日已完成 ${t.today_breaks || 0} 次起身休息，已重新计时`;
       fill.className = "rem-fill rest";
       fill.style.width = "100%";
       btnStart.hidden = true;
       btnSnooze.hidden = true;
-      btnSkip.textContent = "关闭";
+      btnSkip.textContent = en ? "Close" : "关闭";
     } else {
       dot.className = "rem-dot";
-      title.textContent = "该起来活动了";
+      title.textContent = en ? "Time to Stand Up" : "该起来活动了";
       clock.textContent = fmtMMSS(t.break_sec || 300);
-      tip.textContent = `已连续使用 ${workMin} 分钟 · ${t.tip || "起身走动，放松肩颈与手腕"}`;
+      tip.textContent = en
+        ? `Active ${workMin}m · ${t.tip || "Stand up, relax shoulders & wrists"}`
+        : `已连续使用 ${workMin} 分钟 · ${t.tip || "起身走动，放松肩颈与手腕"}`;
       fill.className = "rem-fill";
       fill.style.width = "100%";
       btnStart.hidden = false;
-      btnStart.textContent = "开始休息";
+      btnStart.textContent = en ? "Start Break" : "开始休息";
       btnSnooze.hidden = false;
-      btnSkip.textContent = "跳过";
+      btnSkip.textContent = en ? "Skip" : "跳过";
     }
   }
 

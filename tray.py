@@ -8,7 +8,6 @@ def create_glass_tray_icon(size=64):
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # Outer translucent dark-glass rounded square
     pad = 4
     r = 16
     draw.rounded_rectangle(
@@ -18,18 +17,16 @@ def create_glass_tray_icon(size=64):
         outline=(255, 255, 255, 130),
         width=2,
     )
-    # Inner top highlight arc illusion
     draw.rounded_rectangle(
         [pad + 3, pad + 3, size - pad - 3, size // 2],
         radius=12,
         fill=(255, 255, 255, 26),
     )
 
-    # Three clean bars matching Apple HIG iOS system colors
     bars = [
-        (16, 30, 24, 50, (10, 132, 255, 255)),   # Codex: iOS System Blue
-        (28, 18, 36, 50, (48, 209, 88, 255)),    # Antigravity: iOS System Green
-        (40, 25, 48, 50, (94, 92, 230, 255)),    # DeepSeek: iOS System Indigo
+        (16, 30, 24, 50, (10, 132, 255, 255)),
+        (28, 18, 36, 50, (48, 209, 88, 255)),
+        (40, 25, 48, 50, (94, 92, 230, 255)),
     ]
     for x1, y1, x2, y2, col in bars:
         draw.rounded_rectangle([x1, y1, x2, y2], radius=4, fill=col)
@@ -43,66 +40,93 @@ class WidgetTray:
         self.icon = None
         self._thread = None
 
+    def _en(self) -> bool:
+        return self.controller.config.get("language", "zh") == "en"
+
+    def _t(self, zh: str, en: str) -> str:
+        return en if self._en() else zh
+
     def _build_menu(self):
         c = self.controller
         return pystray.Menu(
             pystray.MenuItem(
-                "刷新统计与壁纸",
+                lambda item: self._t("刷新统计与壁纸", "Refresh Stats & Wallpaper"),
                 lambda icon, item: c.refresh_async(write_html=True),
                 default=True,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                lambda item: "收起为紧凑模式" if c.config.get("mode") == "expanded" else "展开详细视图",
+                lambda item: (
+                    self._t("收起为紧凑模式", "Collapse to Compact")
+                    if c.config.get("mode") == "expanded"
+                    else self._t("展开详细视图", "Expand Detailed View")
+                ),
                 lambda icon, item: c.toggle_mode(),
             ),
             pystray.MenuItem(
-                "含历史数据（Claude Code）",
+                lambda item: self._t("含历史数据（Claude Code）", "Include Claude Archive"),
                 lambda icon, item: c.toggle_include_history(),
                 checked=lambda item: bool(c.config.get("include_history")),
             ),
             pystray.MenuItem(
-                "液态玻璃风格",
+                lambda item: self._t("玻璃主题", "Glass Theme"),
                 pystray.Menu(
                     pystray.MenuItem(
-                        "深色玻璃",
+                        lambda item: self._t("深色玻璃", "Dark Glass"),
                         lambda icon, item: c.set_glass_theme("dark"),
                         checked=lambda item: c.config.get("glass_theme") == "dark",
                         radio=True,
                     ),
                     pystray.MenuItem(
-                        "浅色玻璃",
+                        lambda item: self._t("浅色玻璃", "Light Glass"),
                         lambda icon, item: c.set_glass_theme("light"),
                         checked=lambda item: c.config.get("glass_theme") == "light",
                         radio=True,
                     ),
                     pystray.MenuItem(
-                        "跟随系统",
+                        lambda item: self._t("跟随系统", "Follow System"),
                         lambda icon, item: c.set_glass_theme("auto"),
                         checked=lambda item: c.config.get("glass_theme") == "auto",
                         radio=True,
                     ),
                 ),
             ),
+            pystray.MenuItem(
+                "Language / 语言",
+                pystray.Menu(
+                    pystray.MenuItem(
+                        "中文",
+                        lambda icon, item: c.set_language("zh"),
+                        checked=lambda item: c.config.get("language", "zh") == "zh",
+                        radio=True,
+                    ),
+                    pystray.MenuItem(
+                        "English",
+                        lambda icon, item: c.set_language("en"),
+                        checked=lambda item: c.config.get("language", "zh") == "en",
+                        radio=True,
+                    ),
+                ),
+            ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                "打开桌面完整看板",
+                lambda item: self._t("打开桌面完整看板", "Open Full HTML Dashboard"),
                 lambda icon, item: threading.Thread(
                     target=c.open_desktop_dashboard, daemon=True, name="OpenDashboardThread"
                 ).start(),
             ),
             pystray.MenuItem(
-                "重置位置与尺寸",
+                lambda item: self._t("重置位置与尺寸", "Reset Position & Size"),
                 lambda icon, item: c.reset_geometry(),
             ),
             pystray.MenuItem(
-                "开机自动启动",
+                lambda item: self._t("开机自动启动", "Launch at Startup"),
                 lambda icon, item: c.toggle_autostart(),
                 checked=lambda item: c.is_autostart_enabled(),
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                "退出小组件",
+                lambda item: self._t("退出小组件", "Quit Widget"),
                 lambda icon, item: threading.Thread(
                     target=c.quit_app, daemon=True, name="QuitAppThread"
                 ).start(),
@@ -113,7 +137,7 @@ class WidgetTray:
         self.icon = pystray.Icon(
             "token_glass_widget",
             create_glass_tray_icon(64),
-            "AI Token 液态玻璃小组件",
+            "AI Token Widget",
             menu=self._build_menu(),
         )
         self._thread = threading.Thread(target=self.icon.run, daemon=True, name="TrayThread")
