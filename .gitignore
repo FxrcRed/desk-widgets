@@ -1,22 +1,26 @@
 # Runtime & WebView2 cache
-.webview2_cache/
+**/.webview2_cache/
 
-# Personal wallpaper & local user state
-ui/wallpaper_blur.jpg
-widget_config.json
-widget.log
+# Personal wallpaper, schedules & local user state
+**/ui/wallpaper_blur.jpg
+**/widget_config.json
+**/widget.log
+**/health_state.json
+**/backups/
 history_archive.json
 token-dashboard.html
+**/*.xlsx
+!health-widget/examples/daily_plan_demo.xlsx
 
 # Local handoff / personal notes (never publish)
-HANDOFF.md
+**/HANDOFF.md
 
 # Temporary & atomic write artifacts
 *.tmp
 *.tmp.*
 
 # Python bytecode & virtual environments
-__pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
 .venv/

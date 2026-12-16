@@ -10,8 +10,8 @@ DEFAULT_CONFIG = {
     "mode": "compact",          # "compact" | "expanded"
     "x": None,                  # logical saved pos; None => top-right corner
     "y": None,
-    "compact_width": 300,
-    "compact_height": 300,
+    "compact_width": 252,
+    "compact_height": 276,
     "expanded_width": 700,
     "expanded_height": 560,
     "always_on_top": False,     # Desktop-only mode
@@ -21,7 +21,7 @@ DEFAULT_CONFIG = {
 }
 
 MIN_SIZES = {
-    "compact": (292, 292),
+    "compact": (228, 240),
     "expanded": (640, 500),
 }
 MAX_SIZES = {

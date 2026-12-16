@@ -65,7 +65,8 @@
     if (!maxRaw || maxRaw <= 0) return 1;
     const exp = Math.pow(10, Math.floor(Math.log10(maxRaw)));
     const frac = maxRaw / exp;
-    const nice = frac <= 1 ? 1 : frac <= 1.5 ? 1.5 : frac <= 2 ? 2 : frac <= 3 ? 3 : frac <= 5 ? 5 : 10;
+    const steps = [1, 1.2, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10];
+    const nice = steps.find((s) => frac <= s) || 10;
     return nice * exp;
   }
 
@@ -550,43 +551,59 @@
     const padX = 6, padT = 6, padB = 18;
     const cw = W - padX * 2, ch = Math.max(20, H - padT - padB);
     const colW = cw / Math.max(last7.length, 1);
-    const barW = Math.max(10, Math.min(26, colW * 0.54));
-    const barRx = Math.min(6, barW * 0.28);
+    const barW = Math.max(8, Math.min(16, colW * 0.40));
+    const barRx = Math.min(4.5, barW * 0.32);
+    const segGap = 1.5;
 
-    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`;
-    svg += `<line x1="${padX}" y1="${padT + ch}" x2="${W - padX}" y2="${padT + ch}" stroke="var(--grid-line)" stroke-width="1" />`;
+    let defs = "<defs>";
+    let body = "";
+    body += `<line x1="${padX}" y1="${padT + ch}" x2="${W - padX}" y2="${padT + ch}" stroke="var(--grid-line)" stroke-width="1" />`;
 
     last7.forEach((d, idx) => {
       const center = padX + colW * idx + colW / 2;
       const x = center - barW / 2;
-      let curY = padT + ch;
       const isToday = idx === last7.length - 1;
-
       const safeDay = escapeHtml(d.day);
-      svg += `<g class="bar-hit" data-day="${safeDay}">`;
-      svg += `<rect class="bar-hl" x="${(padX + colW * idx + 2).toFixed(1)}" y="${padT}" width="${Math.max(4, colW - 4).toFixed(1)}" height="${ch}" rx="6" fill="var(--fg)" />`;
 
-      for (const [val, col] of [
+      body += `<g class="bar-hit" data-day="${safeDay}">`;
+      body += `<rect class="bar-hl" x="${(padX + colW * idx + 2).toFixed(1)}" y="${padT}" width="${Math.max(4, colW - 4).toFixed(1)}" height="${ch}" rx="6" fill="var(--fg)" />`;
+
+      const segs = [
         [d.cc, "var(--cc)"],
         [d.cx, "var(--cx)"],
         [d.ag, "var(--ag)"],
         [d.dsh, "var(--dsh)"],
-      ]) {
-        const hRaw = (val / maxV) * ch;
-        if (hRaw > 0.5) {
-          const h = Math.max(3, hRaw);
+      ].filter(([val]) => (val / maxV) * ch > 0.5);
+
+      if (segs.length > 0) {
+        const totalGap = segGap * (segs.length - 1);
+        const availH = Math.max(4, ch - totalGap);
+        const heights = segs.map(([val]) => Math.max(3, (val / maxV) * availH));
+        const stackH = heights.reduce((a, b) => a + b, 0) + totalGap;
+        const clampedH = Math.min(ch, stackH);
+        const topY = padT + ch - clampedH;
+        const botY = padT + ch;
+        const r = Math.min(barRx, clampedH / 2, barW / 2);
+        const clipId = `cb-clip-${idx}`;
+        defs += `<clipPath id="${clipId}"><path d="M${x.toFixed(1)},${botY.toFixed(1)} L${x.toFixed(1)},${(topY + r).toFixed(1)} Q${x.toFixed(1)},${topY.toFixed(1)} ${(x + r).toFixed(1)},${topY.toFixed(1)} L${(x + barW - r).toFixed(1)},${topY.toFixed(1)} Q${(x + barW).toFixed(1)},${topY.toFixed(1)} ${(x + barW).toFixed(1)},${(topY + r).toFixed(1)} L${(x + barW).toFixed(1)},${botY.toFixed(1)} Z"/></clipPath>`;
+
+        let curY = botY;
+        body += `<g clip-path="url(#${clipId})">`;
+        segs.forEach(([, col], sIdx) => {
+          const h = heights[sIdx];
           curY -= h;
-          const rx = Math.min(barRx, h / 2);
-          svg += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${col}" />`;
-        }
+          body += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" />`;
+          curY -= segGap;
+        });
+        body += `</g>`;
+      } else {
+        body += `<rect x="${x.toFixed(1)}" y="${(padT + ch - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--track-bg)" />`;
       }
-      if (d.total === 0) {
-        svg += `<rect x="${x.toFixed(1)}" y="${(padT + ch - 2.5).toFixed(1)}" width="${barW.toFixed(1)}" height="2.5" rx="1.2" fill="var(--track-bg)" />`;
-      }
-      svg += `<text x="${center.toFixed(1)}" y="${H - 3}" text-anchor="middle" font-size="11" fill="${isToday ? "var(--fg)" : "var(--muted)"}" font-weight="${isToday ? "700" : "500"}">${isToday ? "今日" : escapeHtml(d.day.slice(8)) + "日"}</text>`;
-      svg += `</g>`;
+      body += `<text x="${center.toFixed(1)}" y="${H - 3}" text-anchor="middle" font-size="11" fill="${isToday ? "var(--fg)" : "var(--muted)"}" font-weight="${isToday ? "700" : "400"}">${isToday ? "今日" : escapeHtml(d.day.slice(8)) + "日"}</text>`;
+      body += `</g>`;
     });
-    svg += `</svg>`;
+    defs += "</defs>";
+    const svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${defs}${body}</svg>`;
 
     barsWrap.innerHTML = svg;
     const byDay = Object.fromEntries(last7.map((d) => [d.day, d]));
@@ -614,9 +631,15 @@
     const todayNet = incHist ? (today.total_net || 0) : (today.active_net || 0);
     const yestVal = incHist ? (yest.total || 0) : (yest.active_total || 0);
 
-    const heroLbl = document.getElementById("compact-hero-label");
-    heroLbl.title = `更新于 ${shortTime(tokenData.generated_at)} · 昨日 ${fmtTok(yestVal)}`;
-    document.getElementById("compact-today-val").textContent = fmtTok(todayVal);
+    const todayValEl = document.getElementById("compact-today-val");
+    const formattedToday = fmtTok(todayVal);
+    const unitMatch = formattedToday.match(/^([0-9.,]+)\s*(.+)$/);
+    if (unitMatch) {
+      todayValEl.innerHTML = `<span class="hero-num">${escapeHtml(unitMatch[1])}</span><span class="hero-unit">${escapeHtml(unitMatch[2])}</span>`;
+    } else {
+      todayValEl.textContent = formattedToday;
+    }
+    todayValEl.title = `今日用量 · 更新于 ${shortTime(tokenData.generated_at)} · 昨日 ${fmtTok(yestVal)}`;
     document.getElementById("compact-today-net").textContent = fmtTok(todayNet);
     document.getElementById("compact-net-chip").title = `不含缓存读取的新输入 + 输出 · 昨日合计 ${fmtTok(yestVal)}`;
 
@@ -668,9 +691,7 @@
         label: incHist ? "四家累计" : "活跃三家累计",
         color: null,
         val: fmtTok(sumTotal),
-        sub: incHist
-          ? `净 ${fmtTok(sumNet)} · 今日 ${fmtTok(todayVal)}`
-          : `净 ${fmtTok(sumNet)} · 今日 ${fmtTok(todayVal)} (净 ${fmtTok(todayNet)})`,
+        sub: `净 ${fmtTok(sumNet)} · 今日 ${fmtTok(todayVal)}`,
       },
       {
         label: "Codex",
@@ -700,6 +721,12 @@
       });
     }
 
+    const fmtKpiHtml = (str) => {
+      const m = String(str).match(/^([0-9.,]+)\s*(.+)$/);
+      if (m) return `<span>${escapeHtml(m[1])}</span><span class="exp-kpi-unit">${escapeHtml(m[2])}</span>`;
+      return escapeHtml(str);
+    };
+
     const kpiGrid = document.getElementById("expanded-kpis");
     kpiGrid.style.setProperty("--kpi-cols", String(kpis.length));
     kpiGrid.innerHTML = kpis
@@ -710,7 +737,7 @@
             ${k.color ? `<span class="dot" style="background:${k.color}"></span>` : ""}
             <span>${k.label}</span>
           </div>
-          <div class="exp-kpi-val">${k.val}</div>
+          <div class="exp-kpi-val">${fmtKpiHtml(k.val)}</div>
           <div class="exp-kpi-sub" title="${escapeHtml(k.sub)}">${escapeHtml(k.sub)}</div>
         </div>
       `
@@ -785,48 +812,66 @@
     const padL = 44, padR = 10, padT = 10, padB = 22;
     const cw = W - padL - padR, ch = Math.max(40, H - padT - padB);
     const colW = cw / Math.max(vals.length, 1);
-    const barW = Math.max(4, Math.min(24, colW * 0.62));
+    const barW = Math.max(6, Math.min(22, colW * 0.56));
     const barRx = Math.min(5, barW * 0.28);
+    const segGap = 1.5;
     const ticks = [0, 0.5, 1].map((r) => r * yMax);
     const maxLabels = Math.max(4, Math.floor(cw / 54));
     const labelStep = Math.max(1, Math.ceil(vals.length / maxLabels));
 
-    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`;
+    let defs = "<defs>";
+    let body = "";
     ticks.forEach((t) => {
       const y = padT + ch - (t / yMax) * ch;
-      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--grid-line)" stroke-dasharray="${t === 0 ? "" : "3 3"}" />`;
-      svg += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${fmtAxis(t)}</text>`;
+      body += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--grid-line)" stroke-dasharray="${t === 0 ? "" : "3 3"}" />`;
+      body += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)" font-weight="400">${fmtAxis(t)}</text>`;
     });
 
     vals.forEach((v, i) => {
       const center = padL + colW * i + colW / 2;
       const x = center - barW / 2;
-      let curY = padT + ch;
       const isSel = v.day === selExpDay;
-
       const safeDay = escapeHtml(v.day);
-      svg += `<g class="bar-hit" data-day="${safeDay}" data-sel="${isSel}">`;
-      svg += `<rect class="bar-hl" x="${(padL + colW * i + 1).toFixed(1)}" y="${padT}" width="${Math.max(2, colW - 2).toFixed(1)}" height="${ch}" rx="4" fill="var(--fg)" />`;
-      for (const [val, col] of [
+
+      body += `<g class="bar-hit" data-day="${safeDay}" data-sel="${isSel}">`;
+      body += `<rect class="bar-hl" x="${(padL + colW * i + 1).toFixed(1)}" y="${padT}" width="${Math.max(2, colW - 2).toFixed(1)}" height="${ch}" rx="4" fill="var(--fg)" />`;
+
+      const segs = [
         [v.cc, "var(--cc)"],
         [v.cx, "var(--cx)"],
         [v.ag, "var(--ag)"],
         [v.dsh, "var(--dsh)"],
-      ]) {
-        const hRaw = (val / yMax) * ch;
-        if (hRaw > 0.4) {
-          const h = Math.max(2.4, hRaw);
+      ].filter(([val]) => (val / yMax) * ch > 0.4);
+
+      if (segs.length > 0) {
+        const totalGap = segGap * (segs.length - 1);
+        const availH = Math.max(4, ch - totalGap);
+        const heights = segs.map(([val]) => Math.max(2.4, (val / yMax) * availH));
+        const stackH = heights.reduce((a, b) => a + b, 0) + totalGap;
+        const clampedH = Math.min(ch, stackH);
+        const topY = padT + ch - clampedH;
+        const botY = padT + ch;
+        const r = Math.min(barRx, clampedH / 2, barW / 2);
+        const clipId = `eb-clip-${i}`;
+        defs += `<clipPath id="${clipId}"><path d="M${x.toFixed(1)},${botY.toFixed(1)} L${x.toFixed(1)},${(topY + r).toFixed(1)} Q${x.toFixed(1)},${topY.toFixed(1)} ${(x + r).toFixed(1)},${topY.toFixed(1)} L${(x + barW - r).toFixed(1)},${topY.toFixed(1)} Q${(x + barW).toFixed(1)},${topY.toFixed(1)} ${(x + barW).toFixed(1)},${(topY + r).toFixed(1)} L${(x + barW).toFixed(1)},${botY.toFixed(1)} Z"/></clipPath>`;
+
+        let curY = botY;
+        body += `<g clip-path="url(#${clipId})">`;
+        segs.forEach(([, col], sIdx) => {
+          const h = heights[sIdx];
           curY -= h;
-          const rx = Math.min(barRx, h / 2);
-          svg += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${col}" />`;
-        }
+          body += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" />`;
+          curY -= segGap;
+        });
+        body += `</g>`;
       }
       if (i % labelStep === 0 || i === vals.length - 1) {
-        svg += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="11" fill="${isSel ? "var(--fg)" : "var(--muted)"}" font-weight="${isSel ? "700" : "400"}">${escapeHtml(v.day.slice(5))}</text>`;
+        body += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="11" fill="${isSel ? "var(--fg)" : "var(--muted)"}" font-weight="${isSel ? "700" : "400"}">${escapeHtml(v.day.slice(5))}</text>`;
       }
-      svg += `</g>`;
+      body += `</g>`;
     });
-    svg += `</svg>`;
+    defs += "</defs>";
+    const svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${defs}${body}</svg>`;
 
     wrap.innerHTML = svg;
     const byDay = Object.fromEntries(vals.map((v) => [v.day, v]));

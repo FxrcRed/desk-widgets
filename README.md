@@ -1,8 +1,8 @@
 <div align="center">
 
-# AI Token Liquid Glass Widget
+# Liquid Glass Widgets
 
-**A pure-local Windows 11 Liquid Glass desktop widget for AI Token & Prompt Cache analytics.**
+**Pure-local Windows 11 Liquid Glass desktop widgets — AI Token analytics & Daily Workout / Stand-Up Break companion.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0A84FF?style=flat-square&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-30D158?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
@@ -11,60 +11,60 @@
 
 <br />
 
-<img src="assets/preview-light.png" alt="AI Token Liquid Glass Widget — Compact & Expanded Preview" width="100%" />
+<img src="assets/preview-showcase.png" alt="Liquid Glass Widgets — Stacked Compact Cards & AI Token Expanded Analytics" width="100%" />
 
-<sub>Compact & Expanded 4-in-1 views rendered with simulated demo data on a synthetic background.</sub>
+<sub>Compact 252×276 desktop stack & AI Token expanded view rendered with simulated demo data on a synthetic background.</sub>
 
 </div>
 
 ---
 
-## Features
+## Included Widgets
 
-- **100% Local & Zero Network** — Reads local logs directly with no API keys, no telemetry, and a strict `connect-src 'none'` WebView2 CSP.
-- **Win11 Per-Pixel Liquid Glass** — Pixel-aligned desktop wallpaper blur, `22px` anti-aliased corners, zero drop shadow, and Dark / Light / Auto themes.
-- **Locked to Desktop Bottom** — Permanently pinned to `HWND_BOTTOM` and hidden from Taskbar & `Alt+Tab` so it never covers your work.
-- **4-in-1 Net Usage & Cache Breakdown** — Aggregates **Codex**, **Antigravity**, **DeepSeek Harness**, and **Claude Code** (toggleable), separating Prompt Cache reads from true Net Usage (`cache_write + new_in + out`).
-- **Fast & Durable** — Sub-second incremental refreshes, persistent local history (`history_archive.json`), and a one-click offline HTML dashboard.
+Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-aliased corners, pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, Dark / Light / Auto themes, and silent auto-start).
 
-## Supported Local Sources
+### 1. AI Token Widget (Root Directory)
+- **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
+- **True Net Usage & Cache Breakdown** — Separates Prompt Cache reads from net new tokens (`cache_write + new_in + out`), with sub-second incremental refresh, persistent local history, and a one-click offline HTML dashboard.
 
-Missing tools are skipped automatically—zero configuration needed:
+### 2. Daily Health & Stand-Up Reminder Widget (`health-widget/`)
 
-| Tool | Local Path |
-| :--- | :--- |
-| **Codex** | `~/.codex/` |
-| **Antigravity** | `~/.gemini/antigravity/brain/` |
-| **DeepSeek Harness** | `~/.dsh/` |
-| **Claude Code** | `~/.claude/projects/` |
+<div align="center">
+  <img src="assets/preview-health.png" alt="Daily Health & Stand-Up Reminder Widget — Expanded Planner, Compact Card & Break Popup" width="100%" />
+</div>
+
+- **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` included out of the box), with automatic rolling backups, optimistic version checks, and formula protection.
+- **Smart 40m → 5m Stand-Up Break Reminder** — Monitors real active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection. Resets automatically if you step away for 5+ minutes; when 40 active minutes are reached, displays a **topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) that never steals keyboard focus.
+- **Session-Only Privacy Mask** — Automatically masks sensitive schedule notes, appointments, and health entries in desktop compact mode and on startup; unlock temporarily inside expanded view (auto-relocks on collapse).
+
+---
 
 ## Quick Start
 
 Requires **Windows 11** (pre-installed Edge WebView2) and **Python 3.10+** (3.14+ recommended).
 
 ```powershell
-git clone https://github.com/FxrcRed/ai-token-glass-widget.git
-cd ai-token-glass-widget
+git clone https://github.com/FxrcRed/liquid-glass-widgets.git
+cd liquid-glass-widgets
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-- **Silent launch (recommended)**: Double-click `launch_widget.vbs` or `start_widget.bat`
-- **Debug launch**: `python widget_app.py`
-- **CLI dashboard only**: `python collect_token_usage.py`
+- **Launch AI Token Widget**: Double-click `launch_widget.vbs` or `start_widget.bat` (debug: `python widget_app.py`)
+- **Launch Daily Health & Stand-Up Widget**: Double-click `health-widget\launch_widget.vbs` or `health-widget\start_widget.bat` (debug: `python health-widget\widget_app.py`)
 
-> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH` (archive JSON) and `TOKEN_GLASS_DASHBOARD_HTML` (offline HTML path).
+> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`.
 
 ## Controls
 
 - **Drag top bar** to move · **Double-click top bar** to expand / collapse
-- **Drag edges or corners** to resize smoothly in 8 directions
-- **Right-click** or use the **system tray** for theme, Claude toggle, full dashboard, reset, and auto-start · **`F5`** to refresh
+- **Drag edges or corners** to resize smoothly in 8 directions (compact min `228×240`)
+- **Right-click** or use the **system tray** for theme, privacy mask, break preview, reset, and Windows auto-start · **`F5`** to refresh
 
 ## Privacy
 
-Zero outbound HTTP requests, read-only SQLite access (`?mode=ro`), `128 MiB` per-file decompression cap, and all local state/caches ignored via `.gitignore`.
+Zero outbound HTTP requests, strict `connect-src 'none'` WebView2 CSP, read-only SQLite access (`?mode=ro`), and all local state, backups, personal workbooks, and caches ignored via `.gitignore`.
 
 ## License
 
@@ -73,5 +73,5 @@ MIT License — see [LICENSE](./LICENSE).
 ---
 
 <div align="center">
-  If you find this project helpful, please consider giving it a ⭐ on GitHub!
+  If you find these widgets helpful, please consider giving this repo a ⭐ on GitHub!
 </div>

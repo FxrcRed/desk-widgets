@@ -1,0 +1,95 @@
+(() => {
+  function api() {
+    return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+  }
+
+  function fmtMMSS(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function render(t) {
+    if (!t) return;
+    document.documentElement.dataset.theme = t.effective_theme || "dark";
+
+    const dot = document.getElementById("rem-dot");
+    const title = document.getElementById("rem-title");
+    const clock = document.getElementById("rem-clock");
+    const tip = document.getElementById("rem-tip");
+    const fill = document.getElementById("rem-fill");
+    const btnStart = document.getElementById("btn-start-rest");
+    const btnSnooze = document.getElementById("btn-snooze");
+    const btnSkip = document.getElementById("btn-skip");
+
+    const workMin = t.work_minutes || Math.max(1, Math.round((t.work_sec || 2400) / 60));
+    const breakMin = t.break_minutes || Math.max(1, Math.round((t.break_sec || 300) / 60));
+    const snoozeMin = t.snooze_minutes || 10;
+
+    btnSnooze.textContent = `延后 ${snoozeMin} 分钟`;
+
+    if (t.preview_active && t.phase !== "reminding" && t.phase !== "resting" && t.phase !== "done_flash") {
+      dot.className = "rem-dot";
+      title.textContent = "预览 · 该起来活动了";
+      clock.textContent = fmtMMSS(t.break_sec || 300);
+      tip.textContent = `预览模式（不影响当前计时）· 满 ${workMin} 分钟提醒`;
+      fill.className = "rem-fill";
+      fill.style.width = "100%";
+      btnStart.hidden = false;
+      btnStart.textContent = "开始休息";
+      btnSnooze.hidden = true;
+      btnSkip.textContent = "关闭预览";
+      return;
+    }
+
+    if (t.phase === "resting") {
+      dot.className = "rem-dot rest";
+      title.textContent = t.rest_mode === "auto" ? "已识别离座休息中" : "站立休息中";
+      clock.textContent = fmtMMSS(t.remaining_rest_sec);
+      tip.textContent = t.tip || "起身走动，放松肩颈与手腕";
+      fill.className = "rem-fill rest";
+      fill.style.width = `${Math.max(4, t.rest_progress_pct || 0)}%`;
+      btnStart.hidden = true;
+      btnSnooze.hidden = false;
+      btnSkip.textContent = "提前结束";
+    } else if (t.phase === "done_flash") {
+      dot.className = "rem-dot rest";
+      title.textContent = "休息完成 · 欢迎回来";
+      clock.textContent = "00:00";
+      tip.textContent = `今日已完成 ${t.today_breaks || 0} 次起身休息，已重新计时`;
+      fill.className = "rem-fill rest";
+      fill.style.width = "100%";
+      btnStart.hidden = true;
+      btnSnooze.hidden = true;
+      btnSkip.textContent = "关闭";
+    } else {
+      dot.className = "rem-dot";
+      title.textContent = "该起来活动了";
+      clock.textContent = fmtMMSS(t.break_sec || 300);
+      tip.textContent = `已连续使用 ${workMin} 分钟 · ${t.tip || "起身走动，放松肩颈与手腕"}`;
+      fill.className = "rem-fill";
+      fill.style.width = "100%";
+      btnStart.hidden = false;
+      btnStart.textContent = "开始休息";
+      btnSnooze.hidden = false;
+      btnSkip.textContent = "跳过";
+    }
+  }
+
+  document.getElementById("btn-start-rest").addEventListener("click", () => api()?.start_break());
+  document.getElementById("btn-snooze").addEventListener("click", () => api()?.snooze());
+  document.getElementById("btn-skip").addEventListener("click", () => api()?.skip_break());
+
+  window.onReminderUpdate = render;
+
+  async function init() {
+    const a = api();
+    if (!a) return;
+    try {
+      const t = await a.get_tracker_state();
+      render(t);
+    } catch (_) {}
+  }
+
+  if (window.pywebview && window.pywebview.api) init();
+  else window.addEventListener("pywebviewready", init);
+})();
