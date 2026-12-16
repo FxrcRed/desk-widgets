@@ -687,10 +687,32 @@ class WidgetController:
         payload = json.dumps(self.latest_data, ensure_ascii=False)
         self._push_main_js(f"window.onHealthData && window.onHealthData({payload})", coalesce_key="data")
 
+    def _get_reminder_wallpaper_alignment(self):
+        scale = self._get_scale(self._rem_hwnd) if self._rem_hwnd else self._get_scale()
+        sw = self.wp_meta.get("screen_w", 1920)
+        sh = self.wp_meta.get("screen_h", 1080)
+        if self._rem_hwnd:
+            px, py, _, _ = wg.get_window_rect(self._rem_hwnd)
+            lx = round(px / scale, 2)
+            ly = round(py / scale, 2)
+        else:
+            wa_l, wa_t, wa_r, wa_b = wg.get_primary_work_area()
+            lx = round((wa_r / scale) - REMINDER_LOGICAL_W - 20, 2)
+            ly = round((wa_t / scale) + 20, 2)
+        return {
+            "ok": bool(self.wp_meta.get("ok")),
+            "version": self.wp_meta.get("version", 0),
+            "screen_lw": round(sw / scale, 2),
+            "screen_lh": round(sh / scale, 2),
+            "win_lx": lx,
+            "win_ly": ly,
+        }
+
     def _push_reminder_state(self, tracker_snap=None):
         t = tracker_snap if tracker_snap is not None else self.tracker.snapshot()
         t["effective_theme"] = "dark" if self._effective_dark() else "light"
         t["today_breaks"] = self.store.get_today_stand_breaks()
+        t["wallpaper"] = self._get_reminder_wallpaper_alignment()
         payload = json.dumps(t, ensure_ascii=False)
         self._push_main_js(f"window.onTrackerUpdate && window.onTrackerUpdate({payload})", coalesce_key="tracker")
         if self._rem_hwnd and (self._reminder_should_show or t.get("popup_visible")):
@@ -1216,6 +1238,7 @@ class ReminderBridgeApi:
         t = self._c.tracker.snapshot()
         t["effective_theme"] = "dark" if self._c._effective_dark() else "light"
         t["today_breaks"] = self._c.store.get_today_stand_breaks()
+        t["wallpaper"] = self._c._get_reminder_wallpaper_alignment()
         return t
 
     def start_break(self):

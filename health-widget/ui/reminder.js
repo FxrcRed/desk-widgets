@@ -8,9 +8,33 @@
     return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   }
 
+  const shell = document.getElementById("rem-shell");
+  const wpLayer = document.getElementById("rem-wallpaper");
+  let loadedWpVer = -1;
+
+  function applyWallpaperSync(wp) {
+    if (!wp || !shell || !wpLayer) return;
+    if (wp.screen_lw && wp.screen_lh) {
+      shell.style.setProperty("--wp-w", `${wp.screen_lw}px`);
+      shell.style.setProperty("--wp-h", `${wp.screen_lh}px`);
+    }
+    if (typeof wp.win_lx === "number" && typeof wp.win_ly === "number") {
+      shell.style.setProperty("--wp-x", `${-wp.win_lx}px`);
+      shell.style.setProperty("--wp-y", `${-wp.win_ly}px`);
+    }
+    if (!wp.ok) {
+      loadedWpVer = -1;
+      wpLayer.style.backgroundImage = "none";
+    } else if (wp.version !== loadedWpVer) {
+      loadedWpVer = wp.version;
+      wpLayer.style.backgroundImage = `url("wallpaper_blur.jpg?v=${wp.version}")`;
+    }
+  }
+
   function render(t) {
     if (!t) return;
     document.documentElement.dataset.theme = t.effective_theme || "dark";
+    if (t.wallpaper) applyWallpaperSync(t.wallpaper);
 
     const dot = document.getElementById("rem-dot");
     const title = document.getElementById("rem-title");

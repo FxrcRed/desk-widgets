@@ -1,8 +1,8 @@
 <div align="center">
 
-# Liquid Glass Widgets
+# Desk Widgets
 
-**Pure-local Windows 11 Liquid Glass desktop widgets — AI Token analytics & Daily Workout / Stand-Up Break companion.**
+**Pure-local Windows 11 desktop widgets — AI Token analytics & Daily Workout / Stand-Up Break companion.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0A84FF?style=flat-square&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-30D158?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
@@ -11,7 +11,7 @@
 
 <br />
 
-<img src="assets/preview-showcase.png" alt="Liquid Glass Widgets — Stacked Compact Cards & AI Token Expanded Analytics" width="100%" />
+<img src="assets/preview-showcase.png" alt="Desk Widgets — Stacked Compact Cards & AI Token Expanded Analytics" width="100%" />
 
 <sub>Compact 252×276 desktop stack & AI Token expanded view rendered with simulated demo data on a synthetic background.</sub>
 
@@ -44,8 +44,8 @@ Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-ali
 Requires **Windows 11** (pre-installed Edge WebView2) and **Python 3.10+** (3.14+ recommended).
 
 ```powershell
-git clone https://github.com/FxrcRed/liquid-glass-widgets.git
-cd liquid-glass-widgets
+git clone https://github.com/FxrcRed/desk-widgets.git
+cd desk-widgets
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
