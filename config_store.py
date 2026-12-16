@@ -17,7 +17,7 @@ DEFAULT_CONFIG = {
     "always_on_top": False,     # Desktop-only mode
     "include_history": False,   # False => active 3 tools only, True => include Claude archive
     "glass_theme": "dark",      # "dark" | "light" | "auto"
-    "language": "zh",           # "zh" | "en"
+    "language": "en",           # "en" | "zh"
     "refresh_seconds": 300,     # 5 minutes background incremental refresh
 }
 
@@ -58,7 +58,7 @@ class ConfigStore:
         if self.data.get("glass_theme") not in ("dark", "light", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
-            self.data["language"] = "zh"
+            self.data["language"] = "en"
         self.data["always_on_top"] = False
         for coord_k in ("x", "y"):
             val = self.data.get(coord_k)

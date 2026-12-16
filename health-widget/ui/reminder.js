@@ -45,7 +45,7 @@
     const btnSnooze = document.getElementById("btn-snooze");
     const btnSkip = document.getElementById("btn-skip");
 
-    const en = t.language === "en";
+    const en = t.language !== "zh";
     const workMin = t.work_minutes || Math.max(1, Math.round((t.work_sec || 2400) / 60));
     const snoozeMin = t.snooze_minutes || 10;
 

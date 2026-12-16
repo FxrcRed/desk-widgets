@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark" data-mode="compact">
+<html lang="en" data-theme="dark" data-mode="compact">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -41,16 +41,16 @@
         <div class="brand-cluster">
           <span id="status-dot" class="status-dot" title="自动增量刷新运行中"></span>
           <span class="brand-title">AI Token</span>
-          <span id="scope-pill" class="scope-pill" hidden>含 Claude</span>
+          <span id="scope-pill" class="scope-pill" hidden>With Claude</span>
         </div>
 
         <div class="top-actions">
-          <button id="btn-history" class="glass-pill-btn expanded-only" title="切换是否包含 Claude Code 统计数据">
+          <button id="btn-history" class="glass-pill-btn expanded-only" title="Toggle Claude historical archive">
             <span class="pill-dot cc-dot"></span>
-            <span id="btn-history-label">含 Claude</span>
+            <span id="btn-history-label">With Claude</span>
           </button>
-          <button id="btn-lang" class="glass-pill-btn expanded-only" title="Switch Language / 切换中英文">
-            <span id="btn-lang-label">EN</span>
+          <button id="btn-lang" class="glass-pill-btn expanded-only" title="Switch language (EN / 中文)">
+            <span id="btn-lang-label">中文</span>
           </button>
           <button id="btn-theme" class="icon-btn expanded-only" title="切换深色 / 浅色玻璃">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none">
@@ -84,7 +84,7 @@
           </div>
           <div class="hero-side">
             <div id="compact-net-chip" class="net-chip">
-              <span id="compact-net-label" class="chip-k">净消耗</span>
+              <span id="compact-net-label" class="chip-k">Net</span>
               <strong id="compact-today-net">--</strong>
             </div>
           </div>
@@ -92,7 +92,7 @@
 
         <section class="glass-inset compact-chart-card">
           <div class="card-mini-head">
-            <span id="compact-chart-title" class="mini-title">近 7 天趋势</span>
+            <span id="compact-chart-title" class="mini-title">Last 7 Days</span>
             <span id="compact-hover-readout" class="hover-readout"></span>
           </div>
           <div id="compact-bars" class="compact-bars"></div>
@@ -107,13 +107,13 @@
 
         <section class="glass-inset exp-chart-card">
           <div class="exp-panel-head exp-head-locked">
-            <span id="exp-trend-title" class="exp-title">每日消耗趋势</span>
+            <span id="exp-trend-title" class="exp-title">Daily Usage</span>
             <div class="exp-controls">
               <div id="exp-range-group" class="segmented">
-                <button class="seg-btn" data-range="7">7天</button>
-                <button class="seg-btn active" data-range="14">14天</button>
-                <button class="seg-btn" data-range="30">30天</button>
-                <button class="seg-btn" data-range="all">全部</button>
+                <button class="seg-btn" data-range="7">7D</button>
+                <button class="seg-btn active" data-range="14">14D</button>
+                <button class="seg-btn" data-range="30">30D</button>
+                <button class="seg-btn" data-range="all">All</button>
               </div>
               <div id="exp-src-group" class="segmented"></div>
             </div>
@@ -125,7 +125,7 @@
         <section class="exp-bottom-grid">
           <div class="glass-inset exp-sub-card">
             <div class="exp-panel-head">
-              <span id="exp-models-title" class="exp-title">Top 模型分布</span>
+              <span id="exp-models-title" class="exp-title">Top Models</span>
               <span id="exp-models-sub" class="muted-note"></span>
             </div>
             <div id="exp-models-list" class="exp-models-list"></div>
@@ -133,15 +133,15 @@
 
           <div class="glass-inset exp-sub-card">
             <div class="exp-panel-head">
-              <span id="exp-cache-title" class="exp-title">缓存命中与净消耗</span>
-              <button id="btn-open-html" class="mini-link-btn" title="在浏览器打开桌面完整看板">完整看板 ↗</button>
+              <span id="exp-cache-title" class="exp-title">Cache Hit &amp; Net Usage</span>
+              <button id="btn-open-html" class="mini-link-btn" title="Open full desktop dashboard">Dashboard ↗</button>
             </div>
             <div id="exp-cache-list" class="exp-cache-list"></div>
             <div id="exp-cache-legend" class="cache-legend">
-              <span><i class="lg-dot" style="background:var(--c-cache)"></i>缓存读</span>
-              <span><i class="lg-dot" style="background:var(--c-write)"></i>缓存写</span>
-              <span><i class="lg-dot" style="background:var(--c-newin)"></i>新输入</span>
-              <span><i class="lg-dot" style="background:var(--c-out)"></i>输出</span>
+              <span><i class="lg-dot" style="background:var(--c-cache)"></i>Cache Read</span>
+              <span><i class="lg-dot" style="background:var(--c-write)"></i>Cache Write</span>
+              <span><i class="lg-dot" style="background:var(--c-newin)"></i>New In</span>
+              <span><i class="lg-dot" style="background:var(--c-out)"></i>Output</span>
             </div>
           </div>
         </section>

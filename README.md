@@ -6,6 +6,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0A84FF?style=flat-square&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-30D158?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Languages](https://img.shields.io/badge/UI-English%20%7C%20%E4%B8%AD%E6%96%87-AF52DE?style=flat-square)](#controls)
 [![Privacy](https://img.shields.io/badge/Network-Zero%20Requests-5E5CE6?style=flat-square)](#privacy)
 [![License](https://img.shields.io/badge/License-MIT-FF9F0A?style=flat-square)](./LICENSE)
 
@@ -21,7 +22,7 @@
 
 ## Included Widgets
 
-Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-aliased corners, pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, Dark / Light / Auto themes, live **中文 / English** switching, and silent auto-start).
+Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-aliased corners, pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, Dark / Light / Auto themes, **English by default** with live **EN / 中文** switching, and silent auto-start).
 
 ### 1. AI Token Widget (Root Directory)
 - **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
@@ -60,7 +61,7 @@ pip install -r requirements.txt
 
 - **Drag top bar** to move · **Double-click top bar** to expand / collapse
 - **Drag edges or corners** to resize smoothly in 8 directions (compact min `228×240`)
-- **Right-click**, use the **system tray**, or click **`EN / 中文`** in expanded view for language, theme, privacy mask, break preview, reset, and Windows auto-start · **`F5`** to refresh
+- **Right-click**, use the **system tray**, or click **`中文 / EN`** in expanded view to switch language (defaults to **English**), glass theme, privacy mask, break preview, reset, and Windows auto-start · **`F5`** to refresh
 
 ## Privacy
 

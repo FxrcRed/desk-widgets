@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark" data-mode="compact">
+<html lang="en" data-theme="dark" data-mode="compact">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,7 +7,7 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';"
   />
-  <title>每日运动与健康</title>
+  <title>Daily Health</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -38,20 +38,20 @@
       <header id="drag-bar" class="top-bar">
         <div class="brand-cluster">
           <span id="status-dot" class="status-dot" title="Excel 自动监测同步中"></span>
-          <span id="brand-title" class="brand-title">每日运动</span>
+          <span id="brand-title" class="brand-title">Daily Health</span>
           <span id="date-pill" class="date-subtle">--</span>
         </div>
 
         <div class="top-actions">
-          <button id="btn-privacy" class="glass-pill-btn expanded-only" title="切换私密健康项遮罩">
+          <button id="btn-privacy" class="glass-pill-btn expanded-only" title="Toggle privacy mask">
             <span class="pill-dot privacy-dot"></span>
-            <span id="btn-privacy-label">隐私遮罩</span>
+            <span id="btn-privacy-label">Privacy On</span>
           </button>
-          <button id="btn-open-excel" class="glass-pill-btn expanded-only" title="用 Excel 打开原表">
-            <span id="btn-open-excel-label">表格 ↗</span>
+          <button id="btn-open-excel" class="glass-pill-btn expanded-only" title="Open Excel workbook">
+            <span id="btn-open-excel-label">Excel ↗</span>
           </button>
-          <button id="btn-lang" class="glass-pill-btn expanded-only" title="Switch Language / 切换中英文">
-            <span id="btn-lang-label">EN</span>
+          <button id="btn-lang" class="glass-pill-btn expanded-only" title="Switch language (EN / 中文)">
+            <span id="btn-lang-label">中文</span>
           </button>
           <button id="btn-theme" class="icon-btn expanded-only" title="切换深色 / 浅色玻璃">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none">
@@ -86,7 +86,7 @@
           <div class="hero-side">
             <button id="btn-compact-done" class="done-chip" title="点击切换今日训练完成并写回表格">
               <span id="compact-done-icon" class="done-ico">○</span>
-              <span id="compact-done-text">打卡</span>
+              <span id="compact-done-text">Check</span>
             </button>
           </div>
         </section>
@@ -94,7 +94,7 @@
         <!-- Stand-up Timer Inset Card -->
         <section id="compact-timer-card" class="glass-inset compact-timer-card">
           <div class="card-mini-head">
-            <span id="compact-timer-title" class="mini-title">久坐起身</span>
+            <span id="compact-timer-title" class="mini-title">Stand-Up Timer</span>
           </div>
           <div class="timer-center-row">
             <div class="timer-digits">
@@ -102,10 +102,10 @@
               <span id="compact-timer-cap" class="timer-cap">/ 40:00</span>
             </div>
             <div class="timer-right-slot">
-              <span id="compact-timer-status" class="timer-hint">40 分钟后</span>
+              <span id="compact-timer-status" class="timer-hint">in 40m</span>
               <div class="timer-mini-btns">
-                <button id="btn-compact-break" class="micro-pill" title="立即开始站立休息倒计时">休息</button>
-                <button id="btn-compact-reset" class="micro-pill" title="重置本次用电脑计时">重置</button>
+                <button id="btn-compact-break" class="micro-pill" title="Start stand-up break now">Break</button>
+                <button id="btn-compact-reset" class="micro-pill" title="Reset active work timer">Reset</button>
               </div>
             </div>
           </div>
@@ -118,10 +118,10 @@
 
         <!-- Bottom 2 Calm Borderless Rows -->
         <section class="compact-bottom-rows">
-          <div id="compact-pelvic-row" class="pelvic-row" title="点击记录一次完成（写回表格）">
+          <div id="compact-pelvic-row" class="pelvic-row" title="Click to increment (+1)">
             <div class="row-left">
               <span class="dot" style="background:var(--c-indigo)"></span>
-              <span id="compact-pelvic-label">日常放松</span>
+              <span id="compact-pelvic-label">Stretch</span>
             </div>
             <div id="compact-pelvic-segs" class="pelvic-segs">
               <span class="p-seg"></span>
@@ -142,10 +142,10 @@
         <section class="glass-inset exp-main-card">
           <div class="exp-panel-head exp-head-locked">
             <div id="exp-tab-group" class="segmented">
-              <button class="seg-btn active" data-tab="schedule">近期日程</button>
-              <button class="seg-btn" data-tab="exercises">动作清单</button>
-              <button class="seg-btn" data-tab="conditions">身体状况</button>
-              <button class="seg-btn" data-tab="settings">提醒设置</button>
+              <button class="seg-btn active" data-tab="schedule">Schedule</button>
+              <button class="seg-btn" data-tab="exercises">Exercises</button>
+              <button class="seg-btn" data-tab="conditions">Body Notes</button>
+              <button class="seg-btn" data-tab="settings">Settings</button>
             </div>
             <div id="exp-tab-tools" class="exp-controls"></div>
           </div>

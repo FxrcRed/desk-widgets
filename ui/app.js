@@ -18,7 +18,7 @@
     include_history: false,
     glass_theme: "dark",
     effective_theme: "dark",
-    language: "zh",
+    language: "en",
     autostart: false,
     refreshing: false,
   };

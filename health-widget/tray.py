@@ -34,7 +34,7 @@ class WidgetTray:
         self._thread = None
 
     def _en(self) -> bool:
-        return self.controller.config.get("language", "zh") == "en"
+        return self.controller.config.get("language", "en") == "en"
 
     def _t(self, zh: str, en: str) -> str:
         return en if self._en() else zh
@@ -128,13 +128,13 @@ class WidgetTray:
                     pystray.MenuItem(
                         "中文",
                         lambda icon, item: c.set_language("zh"),
-                        checked=lambda item: c.config.get("language", "zh") == "zh",
+                        checked=lambda item: c.config.get("language", "en") == "zh",
                         radio=True,
                     ),
                     pystray.MenuItem(
                         "English",
                         lambda icon, item: c.set_language("en"),
-                        checked=lambda item: c.config.get("language", "zh") == "en",
+                        checked=lambda item: c.config.get("language", "en") == "en",
                         radio=True,
                     ),
                 ),

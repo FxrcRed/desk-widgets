@@ -19,7 +19,7 @@
     mode: "compact",
     glass_theme: "dark",
     effective_theme: "dark",
-    language: "zh",
+    language: "en",
     privacy_mask: true,
     reminder_enabled: true,
     work_minutes: 40,

@@ -107,7 +107,7 @@ class ActivityTracker:
             rem_rest = max(0, int(round(break_sec - self.rest_elapsed_sec)))
             rem_snooze = max(0, int(round(self.snooze_until_wall - now_wall))) if self.phase == "snoozed" else 0
             cfg = self._get_settings() or {}
-            lang = cfg.get("language", "zh")
+            lang = cfg.get("language", "en")
             tips = MICRO_TIPS_EN if lang == "en" else MICRO_TIPS_ZH
             return {
                 "enabled": enabled,

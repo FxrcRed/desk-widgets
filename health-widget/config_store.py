@@ -37,7 +37,7 @@ DEFAULT_CONFIG = {
     "expanded_height": 560,
     "always_on_top": False,       # Desktop-only mode for main widget
     "glass_theme": "dark",        # "dark" | "light" | "auto"
-    "language": "zh",             # "zh" | "en"
+    "language": "en",             # "en" | "zh"
     "work_minutes": 40,           # Continuous active computer usage before stand-up prompt
     "break_minutes": 5,           # Stand-up break duration
     "snooze_minutes": 10,         # Snooze duration
@@ -82,7 +82,7 @@ class ConfigStore:
         if self.data.get("glass_theme") not in ("dark", "light", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
-            self.data["language"] = "zh"
+            self.data["language"] = "en"
         self.data["always_on_top"] = False
         self.data["reminder_enabled"] = bool(self.data.get("reminder_enabled", True))
 

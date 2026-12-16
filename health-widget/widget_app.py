@@ -894,7 +894,7 @@ class WidgetController:
         return self.get_ui_state()
 
     def cycle_language(self):
-        nxt = "en" if self.config.get("language", "zh") == "zh" else "zh"
+        nxt = "zh" if self.config.get("language", "en") == "en" else "en"
         return self.set_language(nxt)
 
     def toggle_privacy_mask(self, value=None):
