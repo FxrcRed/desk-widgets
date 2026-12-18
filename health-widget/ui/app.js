@@ -479,7 +479,9 @@
   });
 
   document.getElementById("btn-compact-break").addEventListener("click", async () => {
-    const t = await api()?.start_break_now();
+    const t = trackerState.phase === "break_done"
+      ? await api()?.start_next_session()
+      : await api()?.start_break_now();
     if (t) window.onTrackerUpdate(t);
   });
   document.getElementById("btn-compact-reset").addEventListener("click", async () => {
@@ -527,7 +529,12 @@
     if (!a) return;
     if (act === "refresh") a.refresh();
     else if (act === "toggle-mode") smoothSwitchMode();
-    else if (act === "start-break") a.start_break_now();
+    else if (act === "start-break") {
+      const t = trackerState.phase === "break_done"
+        ? await a.start_next_session()
+        : await a.start_break_now();
+      if (t) window.onTrackerUpdate(t);
+    }
     else if (act === "preview-popup") a.preview_reminder();
     else if (act === "reset-timer") { await a.reset_work_timer(); showToast(tr("计时已重置", "Timer reset")); }
     else if (act === "toggle-reminder") callStateAction((x) => x.toggle_reminder_enabled());
@@ -554,7 +561,9 @@
     document.getElementById("ctx-mode-text").textContent =
       hostState.mode === "expanded" ? tr("收起为紧凑模式", "Collapse to Compact") : tr("展开详细视图", "Expand Detailed View");
     document.getElementById("ctx-start-break-text").textContent =
-      tr(`立即站起来休息 ${breakMin} 分钟`, `Start ${breakMin}m Stand-Up Break`);
+      trackerState.phase === "break_done"
+        ? tr("坐回来 · 开始下一轮计时", "Back at Desk · Resume Timer")
+        : tr(`立即站起来休息 ${breakMin} 分钟`, `Start ${breakMin}m Stand-Up Break`);
     document.getElementById("ctx-lbl-preview").textContent = tr("预览置顶提醒条", "Preview Break Popup");
     document.getElementById("ctx-lbl-reset-timer").textContent = tr("重置连续用电脑计时", "Reset Work Timer");
     document.getElementById("ctx-lbl-rem").textContent = tr("开启久坐起身提醒", "Stand-Up Reminder");
@@ -646,11 +655,32 @@
     const fill = document.getElementById("compact-timer-fill");
     const statusEl = document.getElementById("compact-timer-status");
     const timerCard = document.getElementById("compact-timer-card");
+    const compactBreakBtn = document.getElementById("btn-compact-break");
+    const compactResetBtn = document.getElementById("btn-compact-reset");
+    const actionNeeded = t.enabled && (t.phase === "reminding" || t.phase === "break_done");
     if (timerCard) {
+      timerCard.classList.toggle("action-needed", actionNeeded);
       timerCard.title = tr(
         `今日已起身休息 ${t.today_breaks || 0} 次 · 悬停可快速休息或重置`,
         `${t.today_breaks || 0} breaks today · hover for Break / Reset`
       );
+    }
+    if (compactBreakBtn) {
+      compactBreakBtn.hidden = !t.enabled || t.phase === "paused";
+      if (t.phase === "break_done") {
+        compactBreakBtn.textContent = tr("继续", "Resume");
+        compactBreakBtn.title = tr("坐回来后点击开始下一轮计时", "Start next work session");
+      } else if (t.phase === "reminding") {
+        compactBreakBtn.textContent = tr("站起来", "Stand Up");
+        compactBreakBtn.title = tr("点击开始起身休息倒计时", "Start stand-up break");
+      } else {
+        compactBreakBtn.textContent = tr("休息", "Break");
+        compactBreakBtn.title = tr("立即开始起身休息", "Start stand-up break now");
+      }
+      compactBreakBtn.classList.toggle("accent", actionNeeded);
+    }
+    if (compactResetBtn) {
+      compactResetBtn.hidden = !t.enabled || t.phase === "paused" || t.phase === "break_done";
     }
 
     if (bigEl && capEl && fill && statusEl) {
@@ -678,12 +708,12 @@
         fill.style.width = "100%";
         fill.className = "timer-fill warn";
         statusEl.textContent = tr("延后倒计时", "Snoozed");
-      } else if (t.phase === "done_flash") {
-        bigEl.textContent = tr("已完成 ✓", "Done ✓");
+      } else if (t.phase === "break_done") {
+        bigEl.textContent = tr("已歇满 ✓", "Rested ✓");
         capEl.textContent = "";
         fill.style.width = "100%";
         fill.className = "timer-fill rest";
-        statusEl.textContent = tr(`今日已休 ${t.today_breaks || 0} 次`, `${t.today_breaks || 0} breaks`);
+        statusEl.textContent = tr("点继续重计", "Click Resume");
       } else {
         bigEl.textContent = fmtMMSS(t.active_sec);
         capEl.textContent = `/ ${fmtMMSS(t.work_sec)}`;
@@ -705,8 +735,17 @@
     const expFill = document.getElementById("exp-timer-fill");
     const expBreakBtn = document.getElementById("exp-btn-break");
     const expResetBtn = document.getElementById("exp-btn-reset");
-    if (expBreakBtn) expBreakBtn.textContent = tr("休息", "Break");
-    if (expResetBtn) expResetBtn.textContent = tr("重置", "Reset");
+    if (expBreakBtn) {
+      expBreakBtn.hidden = !t.enabled || t.phase === "paused";
+      if (t.phase === "break_done") expBreakBtn.textContent = tr("继续", "Resume");
+      else if (t.phase === "reminding") expBreakBtn.textContent = tr("站起来", "Stand Up");
+      else expBreakBtn.textContent = tr("休息", "Break");
+      expBreakBtn.classList.toggle("accent", actionNeeded);
+    }
+    if (expResetBtn) {
+      expResetBtn.textContent = tr("重置", "Reset");
+      expResetBtn.hidden = !t.enabled || t.phase === "paused" || t.phase === "break_done";
+    }
     if (expVal && expSub && expFill) {
       if (!t.enabled || t.phase === "paused") {
         expVal.innerHTML = `<span>${tr("已暂停", "Paused")}</span>`;
@@ -720,7 +759,7 @@
         expFill.className = "timer-fill rest";
       } else if (t.phase === "reminding") {
         expVal.innerHTML = `<span>${fmtMMSS(t.work_sec)}</span><span class="exp-kpi-unit">${tr("已到点", "Due")}</span>`;
-        expSub.textContent = tr(`请起身活动 ${breakMin} 分钟`, `Stand for ${breakMin} min`);
+        expSub.textContent = tr(`点「站起来」休息 ${breakMin} 分钟`, `Click Stand Up (${breakMin}m)`);
         expFill.style.width = "100%";
         expFill.className = "timer-fill warn";
       } else if (t.phase === "snoozed") {
@@ -728,6 +767,14 @@
         expSub.textContent = tr(`今日已休 ${t.today_breaks || 0} 次`, `${t.today_breaks || 0} breaks today`);
         expFill.style.width = "100%";
         expFill.className = "timer-fill warn";
+      } else if (t.phase === "break_done") {
+        expVal.innerHTML = `<span>${tr("已歇满 ✓", "Rested ✓")}</span>`;
+        expSub.textContent = tr(
+          `今日已休 ${t.today_breaks || 0} 次 · 坐回来点继续`,
+          `${t.today_breaks || 0} breaks · click Resume`
+        );
+        expFill.style.width = "100%";
+        expFill.className = "timer-fill rest";
       } else {
         expVal.innerHTML = `<span>${fmtMMSS(t.active_sec)}</span><span class="exp-kpi-unit">/ ${fmtMMSS(t.work_sec)}</span>`;
         expSub.textContent = t.is_idle_paused
@@ -957,7 +1004,12 @@
       if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
     });
     document.getElementById("exp-btn-preview")?.addEventListener("click", () => api()?.preview_reminder());
-    document.getElementById("exp-btn-break")?.addEventListener("click", () => api()?.start_break_now());
+    document.getElementById("exp-btn-break")?.addEventListener("click", async () => {
+      const t = trackerState.phase === "break_done"
+        ? await api()?.start_next_session()
+        : await api()?.start_break_now();
+      if (t) window.onTrackerUpdate(t);
+    });
     document.getElementById("exp-btn-reset")?.addEventListener("click", async () => {
       await api()?.reset_work_timer();
       showToast(tr("连续用电脑计时已重置", "Work timer reset"));

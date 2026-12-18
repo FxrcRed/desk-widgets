@@ -502,6 +502,7 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   display: flex;
   align-items: baseline;
   gap: 5px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 .timer-big {
@@ -546,13 +547,28 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   transition: opacity 150ms ease;
 }
 .compact-timer-card:hover .timer-hint,
-.compact-timer-card:focus-within .timer-hint {
+.compact-timer-card:focus-within .timer-hint,
+.compact-timer-card.action-needed .timer-hint {
   opacity: 0;
 }
 .compact-timer-card:hover .timer-mini-btns,
-.compact-timer-card:focus-within .timer-mini-btns {
+.compact-timer-card:focus-within .timer-mini-btns,
+.compact-timer-card.action-needed .timer-mini-btns {
   opacity: 1;
   pointer-events: auto;
+}
+.compact-timer-card.action-needed:not(:hover):not(:focus-within) #btn-compact-reset {
+  display: none;
+}
+.micro-pill.accent {
+  background: rgba(48, 209, 88, 0.24);
+  border-color: rgba(48, 209, 88, 0.55);
+  color: #fff;
+}
+[data-theme="light"] .micro-pill.accent {
+  background: rgba(24, 160, 72, 0.16);
+  border-color: rgba(24, 160, 72, 0.45);
+  color: #116631;
 }
 .timer-track-wrap {
   display: flex;

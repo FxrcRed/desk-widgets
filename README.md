@@ -35,7 +35,7 @@ Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-ali
 </div>
 
 - **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` included out of the box), with automatic rolling backups, optimistic version checks, formula protection, and a gentle **plan-ending reminder** when 2 or fewer scheduled days remain.
-- **Smart 40m → 5m Stand-Up Break Reminder** — Monitors real active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection. Resets automatically if you step away for 5+ minutes; when 40 active minutes are reached, displays a **topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) that never steals keyboard focus.
+- **Smart 40m → 5m Stand-Up Break Reminder** — Monitors real active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection. Resets automatically if you step away for 5+ minutes before the limit; once 40 active minutes are reached, displays a **topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) and waits for explicit two-step confirmation: click **Stand Up** to start the 5-minute break, and click **Resume Timer** when back at your desk to begin the next cycle.
 - **Session-Only Privacy Mask** — Automatically masks sensitive schedule notes, appointments, and health entries in desktop compact mode and on startup; unlock temporarily inside expanded view (auto-relocks on collapse).
 
 ---

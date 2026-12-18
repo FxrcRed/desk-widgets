@@ -69,11 +69,19 @@ class WidgetTray:
                     ),
                     pystray.Menu.SEPARATOR,
                     pystray.MenuItem(
-                        lambda item: self._t(
-                            f"立即站起来休息 {c.config.get('break_minutes', 5)} 分钟",
-                            f"Start {c.config.get('break_minutes', 5)}m Break Now",
+                        lambda item: (
+                            self._t("坐回来 · 开始下一轮计时", "Back at Desk · Start Next")
+                            if c.tracker.phase == "break_done"
+                            else self._t(
+                                f"立即站起来休息 {c.config.get('break_minutes', 5)} 分钟",
+                                f"Start {c.config.get('break_minutes', 5)}m Break Now",
+                            )
                         ),
-                        lambda icon, item: c.tracker.start_break_now(),
+                        lambda icon, item: (
+                            c.tracker.start_next_session()
+                            if c.tracker.phase == "break_done"
+                            else c.tracker.start_break_now()
+                        ),
                     ),
                     pystray.MenuItem(
                         lambda item: self._t("弹出提醒条预览（不影响计时）", "Preview Break Popup"),

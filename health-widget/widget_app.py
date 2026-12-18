@@ -1204,6 +1204,9 @@ class JsBridgeApi:
     def start_break_now(self):
         return self._c.tracker.start_break_now()
 
+    def start_next_session(self):
+        return self._c.tracker.start_next_session()
+
     def snooze_reminder(self, minutes=None):
         return self._c.tracker.snooze(minutes=minutes)
 
@@ -1263,6 +1266,9 @@ class ReminderBridgeApi:
 
     def start_break(self):
         return self._c.tracker.start_break_now()
+
+    def start_next(self):
+        return self._c.tracker.start_next_session()
 
     def snooze(self):
         return self._c.tracker.snooze()
