@@ -417,7 +417,7 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 2px 0 0;
+  padding: 0;
   flex-shrink: 0;
 }
 .hero-main {
@@ -431,7 +431,8 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
 .hero-plan-title {
   font-size: var(--fs-hero);
   font-weight: 700;
-  line-height: 1.05;
+  line-height: 1.24;
+  padding-bottom: 1px;
   letter-spacing: -0.025em;
   white-space: nowrap;
   overflow: hidden;
@@ -488,10 +489,18 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  min-height: 20px;
   font-size: var(--fs-sub);
 }
-.mini-title { font-weight: 400; color: var(--muted); }
+.mini-title {
+  font-weight: 400;
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .timer-center-row {
   display: flex;
   align-items: baseline;
@@ -518,12 +527,9 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   color: var(--muted);
 }
 .timer-right-slot {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  min-width: 64px;
-  min-height: 22px;
   flex-shrink: 0;
 }
 .timer-hint {
@@ -532,33 +538,21 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  transition: opacity 150ms ease;
 }
 .timer-mini-btns {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
   opacity: 0;
   pointer-events: none;
   transition: opacity 150ms ease;
-}
-.compact-timer-card:hover .timer-hint,
-.compact-timer-card:focus-within .timer-hint,
-.compact-timer-card.action-needed .timer-hint {
-  opacity: 0;
 }
 .compact-timer-card:hover .timer-mini-btns,
 .compact-timer-card:focus-within .timer-mini-btns,
 .compact-timer-card.action-needed .timer-mini-btns {
   opacity: 1;
   pointer-events: auto;
-}
-.compact-timer-card.action-needed:not(:hover):not(:focus-within) #btn-compact-reset {
-  display: none;
 }
 .micro-pill.accent {
   background: rgba(48, 209, 88, 0.24);
@@ -720,7 +714,8 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
 .exp-kpi-val {
   font-size: 20px;
   font-weight: 700;
-  line-height: 1.12;
+  line-height: 1.24;
+  padding-bottom: 1px;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

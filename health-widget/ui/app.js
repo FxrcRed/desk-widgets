@@ -485,9 +485,14 @@
     if (t) window.onTrackerUpdate(t);
   });
   document.getElementById("btn-compact-reset").addEventListener("click", async () => {
+    const skipping = ["reminding", "resting", "snoozed"].includes(trackerState.phase);
     const t = await api()?.reset_work_timer();
     if (t) window.onTrackerUpdate(t);
-    showToast(tr("连续用电脑计时已重置", "Work timer reset"));
+    showToast(
+      skipping
+        ? tr("已跳过休息，开始下一轮计时", "Break skipped · next cycle started")
+        : tr("连续用电脑计时已重置", "Work timer reset")
+    );
   });
 
   document.querySelectorAll("#exp-tab-group .seg-btn").forEach((btn) => {
@@ -536,7 +541,12 @@
       if (t) window.onTrackerUpdate(t);
     }
     else if (act === "preview-popup") a.preview_reminder();
-    else if (act === "reset-timer") { await a.reset_work_timer(); showToast(tr("计时已重置", "Timer reset")); }
+    else if (act === "reset-timer") {
+      const skipping = ["reminding", "resting", "snoozed"].includes(trackerState.phase);
+      const t = await a.reset_work_timer();
+      if (t) window.onTrackerUpdate(t);
+      showToast(skipping ? tr("已跳过休息，开始下一轮计时", "Break skipped · next cycle started") : tr("计时已重置", "Timer reset"));
+    }
     else if (act === "toggle-reminder") callStateAction((x) => x.toggle_reminder_enabled());
     else if (act === "toggle-privacy") {
       if (hostState.mode !== "expanded") return;
@@ -565,7 +575,10 @@
         ? tr("坐回来 · 开始下一轮计时", "Back at Desk · Resume Timer")
         : tr(`立即站起来休息 ${breakMin} 分钟`, `Start ${breakMin}m Stand-Up Break`);
     document.getElementById("ctx-lbl-preview").textContent = tr("预览置顶提醒条", "Preview Break Popup");
-    document.getElementById("ctx-lbl-reset-timer").textContent = tr("重置连续用电脑计时", "Reset Work Timer");
+    document.getElementById("ctx-lbl-reset-timer").textContent =
+      ["reminding", "resting", "snoozed"].includes(trackerState.phase)
+        ? tr("跳过休息 · 直接下一轮", "Skip Break · Start Next")
+        : tr("重置连续用电脑计时", "Reset Work Timer");
     document.getElementById("ctx-lbl-rem").textContent = tr("开启久坐起身提醒", "Stand-Up Reminder");
     document.getElementById("ctx-lbl-priv").textContent = tr("隐私遮罩", "Privacy Mask");
     document.getElementById("ctx-lbl-theme").textContent = tr("切换玻璃主题", "Switch Glass Theme");
@@ -657,16 +670,18 @@
     const timerCard = document.getElementById("compact-timer-card");
     const compactBreakBtn = document.getElementById("btn-compact-break");
     const compactResetBtn = document.getElementById("btn-compact-reset");
-    const actionNeeded = t.enabled && (t.phase === "reminding" || t.phase === "break_done");
+    const isPaused = !t.enabled || t.phase === "paused";
+    const isSkipPhase = t.phase === "reminding" || t.phase === "resting" || t.phase === "snoozed";
+    const actionNeeded = !isPaused && (t.phase === "reminding" || t.phase === "resting" || t.phase === "break_done");
     if (timerCard) {
       timerCard.classList.toggle("action-needed", actionNeeded);
       timerCard.title = tr(
-        `今日已起身休息 ${t.today_breaks || 0} 次 · 悬停可快速休息或重置`,
-        `${t.today_breaks || 0} breaks today · hover for Break / Reset`
+        `今日已起身休息 ${t.today_breaks || 0} 次 · 悬停可快速休息或跳过/重置`,
+        `${t.today_breaks || 0} breaks today · hover for Break / Skip / Reset`
       );
     }
     if (compactBreakBtn) {
-      compactBreakBtn.hidden = !t.enabled || t.phase === "paused";
+      compactBreakBtn.hidden = isPaused || t.phase === "resting";
       if (t.phase === "break_done") {
         compactBreakBtn.textContent = tr("继续", "Resume");
         compactBreakBtn.title = tr("坐回来后点击开始下一轮计时", "Start next work session");
@@ -677,10 +692,14 @@
         compactBreakBtn.textContent = tr("休息", "Break");
         compactBreakBtn.title = tr("立即开始起身休息", "Start stand-up break now");
       }
-      compactBreakBtn.classList.toggle("accent", actionNeeded);
+      compactBreakBtn.classList.toggle("accent", !isPaused && (t.phase === "reminding" || t.phase === "break_done"));
     }
     if (compactResetBtn) {
-      compactResetBtn.hidden = !t.enabled || t.phase === "paused" || t.phase === "break_done";
+      compactResetBtn.hidden = isPaused || t.phase === "break_done";
+      compactResetBtn.textContent = isSkipPhase ? tr("跳过", "Skip") : tr("重置", "Reset");
+      compactResetBtn.title = isSkipPhase
+        ? tr("跳过本次休息，直接开始下一轮计时", "Skip break and start next cycle")
+        : tr("重置连续用电脑计时", "Reset active work timer");
     }
 
     if (bigEl && capEl && fill && statusEl) {
@@ -736,15 +755,15 @@
     const expBreakBtn = document.getElementById("exp-btn-break");
     const expResetBtn = document.getElementById("exp-btn-reset");
     if (expBreakBtn) {
-      expBreakBtn.hidden = !t.enabled || t.phase === "paused";
+      expBreakBtn.hidden = isPaused || t.phase === "resting";
       if (t.phase === "break_done") expBreakBtn.textContent = tr("继续", "Resume");
       else if (t.phase === "reminding") expBreakBtn.textContent = tr("站起来", "Stand Up");
       else expBreakBtn.textContent = tr("休息", "Break");
-      expBreakBtn.classList.toggle("accent", actionNeeded);
+      expBreakBtn.classList.toggle("accent", !isPaused && (t.phase === "reminding" || t.phase === "break_done"));
     }
     if (expResetBtn) {
-      expResetBtn.textContent = tr("重置", "Reset");
-      expResetBtn.hidden = !t.enabled || t.phase === "paused" || t.phase === "break_done";
+      expResetBtn.textContent = isSkipPhase ? tr("跳过休息", "Skip Break") : tr("重置", "Reset");
+      expResetBtn.hidden = isPaused || t.phase === "break_done";
     }
     if (expVal && expSub && expFill) {
       if (!t.enabled || t.phase === "paused") {
@@ -1011,8 +1030,14 @@
       if (t) window.onTrackerUpdate(t);
     });
     document.getElementById("exp-btn-reset")?.addEventListener("click", async () => {
-      await api()?.reset_work_timer();
-      showToast(tr("连续用电脑计时已重置", "Work timer reset"));
+      const skipping = ["reminding", "resting", "snoozed"].includes(trackerState.phase);
+      const t = await api()?.reset_work_timer();
+      if (t) window.onTrackerUpdate(t);
+      showToast(
+        skipping
+          ? tr("已跳过休息，开始下一轮计时", "Break skipped · next cycle started")
+          : tr("连续用电脑计时已重置", "Work timer reset")
+      );
     });
 
     // Preserve active inline editor / settings inputs on background refresh

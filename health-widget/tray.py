@@ -96,7 +96,11 @@ class WidgetTray:
                         enabled=lambda item: c.tracker.phase in ("reminding", "resting", "snoozed"),
                     ),
                     pystray.MenuItem(
-                        lambda item: self._t("重置连续用电脑计时", "Reset Work Timer"),
+                        lambda item: (
+                            self._t("跳过休息 · 直接下一轮", "Skip Break · Start Next")
+                            if c.tracker.phase in ("reminding", "resting", "snoozed")
+                            else self._t("重置连续用电脑计时", "Reset Work Timer")
+                        ),
                         lambda icon, item: c.tracker.skip_or_reset(),
                     ),
                 ),

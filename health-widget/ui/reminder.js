@@ -80,7 +80,7 @@
       btnStart.hidden = true;
       btnSnooze.hidden = false;
       btnSkip.hidden = false;
-      btnSkip.textContent = en ? "End Early" : "提前结束";
+      btnSkip.textContent = en ? "Skip · Next" : "跳过 · 下一轮";
     } else if (t.phase === "break_done") {
       dot.className = "rem-dot rest";
       title.textContent = en ? "Break Complete · Welcome Back" : "已歇满 · 欢迎回来";
@@ -107,7 +107,7 @@
       btnStart.textContent = en ? "Stand Up" : "站起来休息";
       btnSnooze.hidden = false;
       btnSkip.hidden = false;
-      btnSkip.textContent = en ? "Skip" : "跳过";
+      btnSkip.textContent = en ? "Skip · Next" : "跳过 · 下一轮";
     }
   }
 
