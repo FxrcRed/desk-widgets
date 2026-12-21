@@ -2,7 +2,6 @@ import contextlib
 import ctypes
 from ctypes import wintypes
 import datetime
-import io
 import json
 import os
 import re

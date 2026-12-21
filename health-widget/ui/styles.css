@@ -5,7 +5,6 @@
 
   /* Unified 3-tier Apple typography scale (identical to AI Token Glass Widget) */
   --fs-hero: 26px;
-  --fs-kpi: 17px;
   --fs-body: 13px;
   --fs-sub: 11px;
 
@@ -338,16 +337,6 @@ html[data-mode="compact"] .glass-shell:hover .top-actions,
 html[data-mode="compact"] .top-actions:focus-within {
   opacity: 1;
 }
-html[data-mode="compact"] .icon-btn {
-  border-color: transparent;
-  background: transparent;
-  backdrop-filter: none;
-  color: var(--muted);
-}
-html[data-mode="compact"] .icon-btn:hover {
-  background: var(--pill-hover);
-  color: var(--fg);
-}
 .icon-btn, .glass-pill-btn {
   display: inline-flex;
   align-items: center;
@@ -378,7 +367,6 @@ html[data-mode="compact"] .icon-btn:hover {
   border-color: rgba(255, 69, 58, 0.52);
   color: #ffffff;
 }
-.glass-pill-btn { padding: 0 10px; }
 .glass-pill-btn.unlocked {
   background: rgba(255, 159, 10, 0.22);
   border-color: rgba(255, 159, 10, 0.62);
@@ -437,14 +425,6 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.hero-plan-dur {
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--fg-soft);
-  white-space: nowrap;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
 }
 .hero-side {
   display: flex;
@@ -762,6 +742,7 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
 }
 .exp-text-btn:hover { background: var(--pill-bg); color: var(--fg); }
 .exp-timer-btns {
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -769,7 +750,9 @@ html[data-mode="expanded"] .compact-view { display: none !important; }
   transition: opacity 150ms ease;
 }
 .exp-kpi:hover .exp-timer-btns,
-.exp-kpi:focus-within .exp-timer-btns {
+.exp-kpi:focus-within .exp-timer-btns,
+.exp-kpi.action-needed .exp-timer-btns {
+  pointer-events: auto;
   opacity: 1;
 }
 
@@ -936,8 +919,6 @@ html[data-theme="light"] .chk-btn {
   background: var(--pill-hover);
   color: var(--fg);
 }
-  color: var(--fg);
-}
 
 /* Inline Editor Drawer */
 .inline-editor {
@@ -1100,6 +1081,7 @@ html[data-theme="light"] .setting-card { background: rgba(255, 255, 255, 0.34); 
 .setting-card label { font-size: var(--fs-sub); color: var(--muted); font-weight: 600; }
 .setting-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
@@ -1170,3 +1152,7 @@ html[data-mode="compact"] .ctx-item { font-size: var(--fs-sub); padding: 4.5px 9
 .ctx-k { font-size: var(--fs-sub); color: var(--muted); }
 .ctx-chk { font-size: var(--fs-sub); color: var(--c-blue); font-weight: 700; }
 .ctx-sep { height: 1px; margin: 2.5px 6px; background: var(--grid-line); flex-shrink: 0; }
+
+button[hidden] { display: none !important; }
+button:disabled, .pelvic-row[aria-disabled="true"] { opacity: .48; cursor: not-allowed; }
+.setting-row > div:first-child { flex: 1 1 200px; }

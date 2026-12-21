@@ -379,16 +379,6 @@ html[data-mode="compact"] .glass-shell:hover .top-actions,
 html[data-mode="compact"] .top-actions:focus-within {
   opacity: 1;
 }
-html[data-mode="compact"] .icon-btn {
-  border-color: transparent;
-  background: transparent;
-  backdrop-filter: none;
-  color: var(--muted);
-}
-html[data-mode="compact"] .icon-btn:hover {
-  background: var(--pill-hover);
-  color: var(--fg);
-}
 
 .icon-btn, .glass-pill-btn {
   display: inline-flex;
@@ -427,9 +417,6 @@ html[data-mode="compact"] .icon-btn:hover {
   background: rgba(255, 69, 58, 0.34);
   border-color: rgba(255, 69, 58, 0.52);
   color: #ffffff;
-}
-.glass-pill-btn {
-  padding: 0 10px;
 }
 .glass-pill-btn.active {
   background: rgba(251, 191, 36, 0.20);

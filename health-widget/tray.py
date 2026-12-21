@@ -51,7 +51,7 @@ class WidgetTray:
             pystray.MenuItem(
                 lambda item: (
                     self._t("收起为紧凑模式", "Collapse to Compact")
-                    if c.config.get("mode") == "expanded"
+                    if c.mode == "expanded"
                     else self._t("展开详细视图", "Expand Detailed View")
                 ),
                 lambda icon, item: c.toggle_mode(),
@@ -67,10 +67,22 @@ class WidgetTray:
                         lambda icon, item: c.toggle_reminder_enabled(),
                         checked=lambda item: bool(c.config.get("reminder_enabled", True)),
                     ),
+                    pystray.MenuItem(
+                        lambda item: self._t("提醒音效", "Reminder Sounds"),
+                        lambda icon, item: c.toggle_audio("sound_enabled"),
+                        checked=lambda item: c.config.get("sound_enabled"),
+                    ),
+                    pystray.MenuItem(
+                        lambda item: self._t("休息音乐", "Break Music"),
+                        lambda icon, item: c.toggle_audio("bgm_enabled"),
+                        checked=lambda item: c.config.get("bgm_enabled"),
+                    ),
                     pystray.Menu.SEPARATOR,
                     pystray.MenuItem(
                         lambda item: (
-                            self._t("坐回来 · 开始下一轮计时", "Back at Desk · Start Next")
+                            self._t("提醒已暂停", "Reminders Paused")
+                            if not c.config.get("reminder_enabled")
+                            else self._t("坐回来 · 开始下一轮计时", "Back at Desk · Start Next")
                             if c.tracker.phase == "break_done"
                             else self._t(
                                 f"立即站起来休息 {c.config.get('break_minutes', 5)} 分钟",
@@ -82,6 +94,7 @@ class WidgetTray:
                             if c.tracker.phase == "break_done"
                             else c.tracker.start_break_now()
                         ),
+                        enabled=lambda item: c.config.get("reminder_enabled") and c.tracker.phase != "resting",
                     ),
                     pystray.MenuItem(
                         lambda item: self._t("弹出提醒条预览（不影响计时）", "Preview Break Popup"),
@@ -109,7 +122,7 @@ class WidgetTray:
                 lambda item: self._t("隐私遮罩（仅展开模式可解锁）", "Privacy Mask (Unlock in Expanded)"),
                 lambda icon, item: c.toggle_privacy_mask(),
                 checked=lambda item: c._get_privacy_mask(),
-                enabled=lambda item: c.config.get("mode") == "expanded",
+                enabled=lambda item: c.mode == "expanded",
             ),
             pystray.MenuItem(
                 lambda item: self._t("玻璃主题", "Glass Theme"),

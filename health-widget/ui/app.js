@@ -63,6 +63,13 @@
     return clean;
   }
   let healthData = null;
+  let lastDataSeq = 0;
+  let schedulePositioned = false;
+  const intervalDraft = {};
+  const audioOptions = () => [
+    ["sound", tr("提醒音效", "Reminder Sounds")],
+    ["bgm", tr("休息音乐", "Break Music")],
+  ];
   let trackerState = {
     enabled: true,
     phase: "working",
@@ -119,7 +126,7 @@
   function isUserEditing() {
     return (
       hostState.mode === "expanded" &&
-      (editingScheduleRow !== null || editingConditionRow !== null || activeTab === "settings")
+      (editingScheduleRow !== null || editingConditionRow !== null)
     );
   }
 
@@ -146,6 +153,13 @@
     const nowMasked = isEffectiveMasked();
     const relocked = !wasMasked && nowMasked;
     if (relocked) {
+      if (!healthData?.privacy_mask) healthData = null;
+      if (!pendingHealthData?.privacy_mask) pendingHealthData = null;
+      document.getElementById("expanded-kpis").replaceChildren();
+      if (activeTab !== "settings") {
+        document.getElementById("exp-tab-body").replaceChildren();
+        document.getElementById("exp-tab-tools").replaceChildren();
+      }
       editingScheduleRow = null;
       editingConditionRow = null;
       editingBaseVersion = null;
@@ -363,12 +377,12 @@
     editingScheduleRow = null;
     editingConditionRow = null;
     try {
-      let origin = "right top";
+      let origin;
       try {
-        const predicted = await a.preview_mode_origin(targetMode);
-        if (predicted) origin = predicted;
+        origin = await a.preview_mode_origin(targetMode);
       } catch (_) {}
 
+      origin ||= "right top";
       shell.style.transformOrigin = origin;
       shell.classList.remove("gpu-in-prep", "gpu-in");
       shell.classList.add("gpu-out");
@@ -405,8 +419,7 @@
       if (pendingHealthData) {
         const d = pendingHealthData;
         pendingHealthData = null;
-        healthData = d;
-        renderData(false);
+        window.onHealthData(d);
       }
     }
   }
@@ -497,6 +510,7 @@
 
   document.querySelectorAll("#exp-tab-group .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (activeTab === "settings" && btn.dataset.tab !== activeTab) api()?.stop_preview();
       activeTab = btn.dataset.tab;
       editingScheduleRow = null;
       editingConditionRow = null;
@@ -559,7 +573,13 @@
     }
     else if (act === "cycle-theme") callStateAction((x) => x.cycle_glass_theme());
     else if (act === "cycle-lang") callStateAction((x) => x.cycle_language());
-    else if (act === "open-excel") a.open_excel();
+    else if (act === "open-excel") {
+      const result = await a.open_excel();
+      if (!result?.ok) showToast(result?.error || tr("无法打开 Excel", "Cannot open Excel"));
+    }
+    else if (act === "toggle-sound" || act === "toggle-bgm") {
+      callStateAction(x => x.toggle_audio(act.slice(7) + "_enabled"));
+    }
     else if (act === "reset-geo") callStateAction((x) => x.reset_geometry());
     else if (act === "toggle-autostart") callStateAction((x) => x.toggle_autostart());
     else if (act === "quit") a.quit_app();
@@ -567,11 +587,19 @@
 
   function syncContextMenuLabels() {
     const breakMin = hostState.break_minutes || 5;
+    for (const [key, label] of audioOptions()) {
+      document.getElementById("ctx-lbl-" + key).textContent = label;
+      document.getElementById("ctx-chk-" + key).textContent = hostState[key + "_enabled"] ? "✓" : "";
+    }
+    const start = ctxMenu.querySelector('[data-action="start-break"]');
+    start.disabled = !hostState.reminder_enabled || trackerState.phase === "resting";
     document.getElementById("ctx-lbl-refresh").textContent = tr("刷新表格与壁纸", "Refresh Plan & Wallpaper");
     document.getElementById("ctx-mode-text").textContent =
       hostState.mode === "expanded" ? tr("收起为紧凑模式", "Collapse to Compact") : tr("展开详细视图", "Expand Detailed View");
     document.getElementById("ctx-start-break-text").textContent =
-      trackerState.phase === "break_done"
+      !hostState.reminder_enabled ? tr("提醒已暂停", "Reminders Paused")
+        : trackerState.phase === "resting" ? tr("休息中", "Break in progress")
+        : trackerState.phase === "break_done"
         ? tr("坐回来 · 开始下一轮计时", "Back at Desk · Resume Timer")
         : tr(`立即站起来休息 ${breakMin} 分钟`, `Start ${breakMin}m Stand-Up Break`);
     document.getElementById("ctx-lbl-preview").textContent = tr("预览置顶提醒条", "Preview Break Popup");
@@ -601,15 +629,13 @@
     document.documentElement.lang = isEn() ? "en" : "zh-CN";
     document.getElementById("brand-title").textContent = tr("每日运动", "Daily Health");
     document.getElementById("compact-timer-title").textContent = tr("久坐起身", "Stand-Up Timer");
-    document.getElementById("btn-compact-break").textContent = tr("休息", "Break");
-    document.getElementById("btn-compact-reset").textContent = tr("重置", "Reset");
     document.getElementById("btn-open-excel-label").textContent = tr("表格 ↗", "Excel ↗");
     document.getElementById("btn-lang-label").textContent = isEn() ? "中文" : "EN";
     const setTitle = (id, zh, en) => { const el = document.getElementById(id); if (el) el.title = tr(zh, en); };
     setTitle("btn-privacy", "展开态隐私遮罩开关（收起或重启自动重新遮罩）", "Toggle privacy mask (auto-relocks on collapse or restart)");
     setTitle("btn-open-excel", "用 Excel 打开原表", "Open Excel workbook");
     setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
-    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch glass theme");
+    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch Dark / Light / System");
     setTitle("btn-refresh", "刷新表格与壁纸 (F5)", "Refresh workbook & wallpaper (F5)");
     setTitle("btn-mode", "展开 / 收起详细视图", "Expand / collapse view");
     setTitle("btn-close", "退出小组件", "Quit widget");
@@ -658,7 +684,6 @@
   // ---- Render Timer Everywhere ----
   function renderTrackerOnly() {
     const t = trackerState;
-    const workMin = t.work_minutes || hostState.work_minutes || 40;
     const breakMin = t.break_minutes || hostState.break_minutes || 5;
     const dot = document.getElementById("status-dot");
     if (dot) dot.classList.toggle("reminding", t.phase === "reminding");
@@ -670,7 +695,7 @@
     const timerCard = document.getElementById("compact-timer-card");
     const compactBreakBtn = document.getElementById("btn-compact-break");
     const compactResetBtn = document.getElementById("btn-compact-reset");
-    const isPaused = !t.enabled || t.phase === "paused";
+    const isPaused = !hostState.reminder_enabled || !t.enabled || t.phase === "paused";
     const isSkipPhase = t.phase === "reminding" || t.phase === "resting" || t.phase === "snoozed";
     const actionNeeded = !isPaused && (t.phase === "reminding" || t.phase === "resting" || t.phase === "break_done");
     if (timerCard) {
@@ -681,7 +706,8 @@
       );
     }
     if (compactBreakBtn) {
-      compactBreakBtn.hidden = isPaused || t.phase === "resting";
+      compactBreakBtn.disabled = isPaused || t.phase === "resting";
+      compactBreakBtn.hidden = t.phase === "resting";
       if (t.phase === "break_done") {
         compactBreakBtn.textContent = tr("继续", "Resume");
         compactBreakBtn.title = tr("坐回来后点击开始下一轮计时", "Start next work session");
@@ -690,7 +716,7 @@
         compactBreakBtn.title = tr("点击开始起身休息倒计时", "Start stand-up break");
       } else {
         compactBreakBtn.textContent = tr("休息", "Break");
-        compactBreakBtn.title = tr("立即开始起身休息", "Start stand-up break now");
+        compactBreakBtn.title = isPaused ? tr("请先开启提醒", "Enable reminders first") : tr("立即开始起身休息", "Start stand-up break now");
       }
       compactBreakBtn.classList.toggle("accent", !isPaused && (t.phase === "reminding" || t.phase === "break_done"));
     }
@@ -755,7 +781,10 @@
     const expBreakBtn = document.getElementById("exp-btn-break");
     const expResetBtn = document.getElementById("exp-btn-reset");
     if (expBreakBtn) {
-      expBreakBtn.hidden = isPaused || t.phase === "resting";
+      expBreakBtn.closest(".exp-kpi").classList.toggle("action-needed", actionNeeded);
+      expBreakBtn.disabled = isPaused || t.phase === "resting";
+      expBreakBtn.title = isPaused ? tr("请先开启提醒", "Enable reminders first") : "";
+      expBreakBtn.hidden = t.phase === "resting";
       if (t.phase === "break_done") expBreakBtn.textContent = tr("继续", "Resume");
       else if (t.phase === "reminding") expBreakBtn.textContent = tr("站起来", "Stand Up");
       else expBreakBtn.textContent = tr("休息", "Break");
@@ -809,7 +838,10 @@
   }
 
   function renderData(forceFullTab = true) {
-    if (!healthData) return;
+    if (!healthData) {
+      if (hostState.mode === "expanded") renderExpandedTab();
+      return;
+    }
     const today = healthData.today_row;
     const datePill = document.getElementById("date-pill");
     if (hostState.mode === "expanded") {
@@ -844,6 +876,7 @@
     const pSegs = document.getElementById("compact-pelvic-segs");
     const alertsWrap = document.getElementById("compact-alerts-row");
 
+    document.getElementById("compact-pelvic-row").setAttribute("aria-disabled", String(!healthData.today_row));
     if (!healthData.ok) {
       titleEl.textContent = tr("读取失败", "Load Error");
       titleEl.title = healthData.error || "";
@@ -852,6 +885,7 @@
       doneIco.textContent = "!";
       doneTxt.textContent = tr("异常", "Error");
       pLabel.textContent = tr("日常放松", "Stretch");
+      pSegs.style.gridTemplateColumns = "";
       pVal.textContent = "--";
       pSegs.innerHTML = `<span class="p-seg"></span><span class="p-seg"></span><span class="p-seg"></span>`;
       alertsWrap.innerHTML = `
@@ -861,7 +895,7 @@
       return;
     }
 
-    doneBtn.disabled = false;
+    doneBtn.disabled = !healthData.today_row;
     const today = healthData.today_row;
     if (today) {
       const fullPlan = today.plan_masked || tr("未安排", "Unplanned");
@@ -884,6 +918,7 @@
     const target = Math.max(1, Math.min(10, today ? today.pelvic_target : 3));
     pLabel.textContent = tr("日常放松", "Stretch");
     pVal.textContent = `${count}/${target}`;
+    pSegs.style.gridTemplateColumns = "repeat(" + target + ", 1fr)";
     pSegs.innerHTML = Array.from({ length: target }, (_, i) =>
       `<span class="p-seg ${i < count ? "filled" : ""}"></span>`
     ).join("");
@@ -924,17 +959,16 @@
   function renderExpanded(forceFullTab = true) {
     const masked = isEffectiveMasked();
     const kpiGrid = document.getElementById("expanded-kpis");
-    const breakMin = hostState.break_minutes || 5;
-
-    if (!healthData.ok) {
+    if (!healthData?.ok) {
       kpiGrid.innerHTML = `
         <div class="glass-inset exp-kpi" style="grid-column: 1 / -1;">
           <div class="exp-kpi-lbl"><span class="dot" style="background:var(--c-red)"></span>${tr("Excel 数据读取失败", "Workbook Load Failed")}</div>
           <div class="exp-kpi-val" style="font-size:15px;">${escapeHtml(healthData.error || tr("请检查表格文件", "Check workbook file"))}</div>
-          <div class="exp-kpi-sub">${tr("写回入口已自动锁定，请确认daily_plan.xlsx 存在且未损坏后点击右上角刷新。", "Write-back is locked. Check that the Excel workbook exists and click Refresh.")}</div>
+          <div class="exp-kpi-sub">${tr("写回入口已自动锁定，请确认 daily_plan.xlsx 存在且未损坏后点击右上角刷新。", "Write-back is locked. Check that the Excel workbook exists and click Refresh.")}</div>
         </div>
       `;
-      if (forceFullTab || masked || !isUserEditing()) {
+      if (activeTab === "settings") renderExpandedTab();
+      else if (forceFullTab || masked || !isUserEditing()) {
         editingScheduleRow = null;
         editingConditionRow = null;
         editingBaseVersion = null;
@@ -979,7 +1013,7 @@
           <span>${escapeHtml(shortToday)}</span>
         </div>
         <div class="exp-kpi-actions">
-          <button id="exp-btn-pelvic" class="exp-text-btn" style="padding-left:0;">${escapeHtml(pLbl)} ${pCount}/${pTarget}</button>
+          <button id="exp-btn-pelvic" ${today ? "" : "disabled"} class="exp-text-btn" style="padding-left:0;">${escapeHtml(pLbl)} ${pCount}/${pTarget}</button>
           <span class="exp-kpi-sub">${tr("已完成", "Done")} ${stats.done_count || 0}/${stats.planned_workouts || 0}</span>
         </div>
       </div>
@@ -1050,7 +1084,12 @@
   function renderExpandedTab() {
     const toolsWrap = document.getElementById("exp-tab-tools");
     const body = document.getElementById("exp-tab-body");
-    if (!body || !healthData || !healthData.ok) return;
+    if (!body) return;
+    if (!healthData?.ok && activeTab !== "settings") {
+      toolsWrap.replaceChildren();
+      body.textContent = tr("表格未就绪，请先刷新", "Workbook not ready, refresh first");
+      return;
+    }
     const masked = isEffectiveMasked();
 
     if (activeTab === "schedule") {
@@ -1068,7 +1107,7 @@
           const isEditing = canEdit && editingScheduleRow === r.row;
           let html = `
             <div class="sched-row ${r.is_today ? "today" : ""} ${r.done ? "done" : ""}">
-              <button class="chk-btn ${r.done ? "checked" : ""}" data-done-row="${r.row}" data-done-val="${r.done ? "1" : "0"}" data-date-key="${escapeHtml(r.raw_date_key)}" title="${tr("勾选完成", "Toggle done")}">${r.done ? "✓" : ""}</button>
+              <button class="chk-btn ${r.done ? "checked" : ""}" data-file-ver="${escapeHtml(healthData.file_version)}" data-done-row="${r.row}" data-done-val="${r.done ? "1" : "0"}" data-date-key="${escapeHtml(r.raw_date_key)}" title="${tr("勾选完成", "Toggle done")}">${r.done ? "✓" : ""}</button>
               <div class="sched-date">${escapeHtml(r.date)}<span class="wk">${escapeHtml(fmtWeekday(r.weekday))}</span></div>
               <div class="sched-plan" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
               <div class="sched-dur">${escapeHtml(durText)}</div>
@@ -1115,7 +1154,7 @@
           const row = Number(btn.dataset.doneRow);
           const cur = btn.dataset.doneVal === "1";
           const dk = btn.dataset.dateKey;
-          const res = await api()?.toggle_day_done(row, !cur, healthData.file_version, dk);
+          const res = await api()?.toggle_day_done(row, !cur, btn.dataset.fileVer, dk);
           if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
           else showToast(!cur ? tr("已写回完成状态 ✓", "Saved as completed ✓") : tr("已取消完成", "Marked incomplete"));
         });
@@ -1144,6 +1183,10 @@
         }
         const dk = ev.currentTarget.dataset.dateKey;
         const plan = document.getElementById("ed-plan").value;
+        if (!plan.trim().replace(/^✓+/, "").trim()) {
+          showToast(tr("训练内容不能为空", "Workout is required"));
+          return;
+        }
         const dur = document.getElementById("ed-dur").value;
         const note = document.getElementById("ed-note").value;
         const done = document.getElementById("ed-done").checked;
@@ -1155,13 +1198,15 @@
         } else {
           editingScheduleRow = null;
           editingBaseVersion = null;
+          if (res?.data) window.onHealthData(res.data);
           showToast(tr("已安全写回 Excel ✓", "Saved safely to Excel ✓"));
           renderExpandedTab();
         }
       });
 
-      if (editingScheduleRow === null) {
+      if (!schedulePositioned && editingScheduleRow === null) {
         const todayEl = body.querySelector(".sched-row.today");
+        if (todayEl) schedulePositioned = true;
         if (todayEl) requestAnimationFrame(() => todayEl.scrollIntoView({ block: "center" }));
       }
       return;
@@ -1338,6 +1383,7 @@
         else {
           editingConditionRow = null;
           editingBaseVersion = null;
+          if (res?.data) window.onHealthData(res.data);
           showToast(tr("身体状况已写回 Excel ✓", "Body note saved to Excel ✓"));
           renderExpandedTab();
         }
@@ -1346,6 +1392,13 @@
     }
 
     if (activeTab === "settings") {
+      const focusId = document.activeElement?.id;
+      const settingsKey = JSON.stringify([hostState.language, hostState.reminder_enabled,
+        hostState.bgm_enabled, hostState.sound_enabled, hostState.bgm_preview, hostState.autostart,
+        hostState.work_minutes, hostState.break_minutes, hostState.snooze_minutes]);
+      const current = document.getElementById("set-work-min");
+      if (current?.dataset.settingsKey === settingsKey) return;
+      const scroll = body.scrollTop;
       toolsWrap.innerHTML = `<button id="btn-open-folder" class="micro-pill">${tr("打开数据文件夹", "Open Data Folder")}</button>`;
       document.getElementById("btn-open-folder")?.addEventListener("click", () => api()?.open_data_folder());
 
@@ -1359,6 +1412,19 @@
             ${hostState.reminder_enabled ? tr("已开启", "Enabled") : tr("已暂停", "Paused")}
           </button>
         </div>
+
+        ${audioOptions().map(([key, label]) => `
+          <div class="setting-row">
+            <span class="cond-name">${label}</span>
+            <div class="btn-group">
+              <button class="micro-pill" id="preview-${key}">${key === "sound"
+                ? tr("试听提示音", "Test Sound")
+                : hostState.bgm_preview ? tr("停止 BGM", "Stop BGM") : tr("试听 BGM", "Test BGM")}</button>
+              <button id="set-${key}" class="${hostState[key + "_enabled"] ? "green-pill" : "micro-pill"}">
+                ${hostState[key + "_enabled"] ? tr("已开启", "On") : tr("已关闭", "Off")}
+              </button>
+            </div>
+          </div>`).join("")}
 
         <div class="settings-grid">
           <div class="setting-card">
@@ -1389,17 +1455,29 @@
         </div>
       `;
 
+      document.getElementById("set-work-min").dataset.settingsKey = settingsKey;
+      for (const input of body.querySelectorAll('input[type="number"]')) {
+        if (input.id in intervalDraft) input.value = intervalDraft[input.id];
+        input.addEventListener("input", () => { intervalDraft[input.id] = input.value; });
+        if (input.id === focusId) input.focus({ preventScroll: true });
+      }
+      body.scrollTop = scroll;
+      for (const [key] of audioOptions()) {
+        document.getElementById("set-" + key).onclick = () =>
+          callStateAction(a => a.toggle_audio(key + "_enabled"));
+      }
+      document.getElementById("preview-sound").onclick = () => api()?.preview_sound();
+      const preview = document.getElementById("preview-bgm");
+      preview.disabled = trackerState.phase === "resting";
+      preview.onclick = () => callStateAction(a => a.preview_bgm());
       document.getElementById("set-toggle-rem")?.addEventListener("click", async () => {
-        const st = await callStateAction((a) => a.toggle_reminder_enabled());
-        if (st) renderExpandedTab();
+        await callStateAction((a) => a.toggle_reminder_enabled());
       });
       document.getElementById("set-toggle-lang")?.addEventListener("click", async () => {
-        const st = await callStateAction((a) => a.cycle_language());
-        if (st) renderExpandedTab();
+        await callStateAction((a) => a.cycle_language());
       });
       document.getElementById("set-toggle-auto")?.addEventListener("click", async () => {
-        const st = await callStateAction((a) => a.toggle_autostart());
-        if (st) renderExpandedTab();
+        await callStateAction((a) => a.toggle_autostart());
       });
       document.getElementById("set-preview-popup")?.addEventListener("click", () =>
         api()?.preview_reminder()
@@ -1414,6 +1492,8 @@
         }
         const st = await callStateAction((a) => a.update_reminder_intervals(w, b, s));
         if (st) {
+          for (const key of Object.keys(intervalDraft)) delete intervalDraft[key];
+          document.getElementById("set-work-min")?.removeAttribute("data-settings-key");
           showToast(tr(`已保存：每 ${st.work_minutes} 分钟提醒站立 ${st.break_minutes} 分钟`, `Saved: ${st.work_minutes}m work -> ${st.break_minutes}m break`));
           renderExpandedTab();
         }
@@ -1422,6 +1502,7 @@
   }
 
   // ---- Host Callbacks ----
+  window.onHostError = showToast;
   window.onWallpaperSync = (wp) => applyWallpaperSync(wp);
   window.onWidgetBlur = () => closeContextMenu();
   window.onHostState = (state) => {
@@ -1436,8 +1517,10 @@
     if (m.updated) applyState(m.relocked);
   };
   window.onHealthData = (data) => {
-    if (!data) return;
+    if (!data || data.data_seq < Math.max(lastDataSeq, pendingHealthData?.data_seq || 0)) return;
     if (isModeMorphing) { pendingHealthData = data; return; }
+    if (isEffectiveMasked() && data.privacy_mask === false) return;
+    lastDataSeq = data.data_seq;
     const changed = healthData && data.file_version && healthData.file_version && data.file_version !== healthData.file_version;
     healthData = data;
     if (changed && isUserEditing() && (editingScheduleRow !== null || editingConditionRow !== null)) {
@@ -1448,6 +1531,9 @@
   window.onTrackerUpdate = (t) => {
     if (!t) return;
     trackerState = Object.assign({}, trackerState, t);
+    if (!ctxMenu.hidden) syncContextMenuLabels();
+    const preview = document.getElementById("preview-bgm");
+    if (preview) preview.disabled = trackerState.phase === "resting";
     renderTrackerOnly();
   };
 
@@ -1457,7 +1543,7 @@
     try {
       const payload = await a.get_initial_payload();
       if (payload?.state) mergeHostState(payload.state);
-      if (payload?.data) healthData = payload.data;
+      if (payload?.data) window.onHealthData(payload.data);
       if (payload?.tracker) trackerState = Object.assign({}, trackerState, payload.tracker);
       applyState(true);
     } catch (err) {

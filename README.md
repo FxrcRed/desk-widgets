@@ -22,7 +22,9 @@
 
 ## Included Widgets
 
-Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-aliased corners, pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, Dark / Light / Auto themes, **English by default** with live **EN / 中文** switching, and silent auto-start).
+Both widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-aliased corners, per-monitor pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, **Dark / Light / Auto** themes, **English by default** with live **EN / 中文** switching, and verified Windows auto-start.
+
+- **Fixed Compact Startup & Non-Overlapping Expansion** — Both widgets always start compact at their saved desktop coordinates. Expanding never overwrites compact positions, automatically detects the companion widget's live window (or saved config fallback) to open with zero overlap inside the active monitor work area, and collapses strictly back to the original compact anchor.
 
 ### 1. AI Token Widget (Root Directory)
 - **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
@@ -34,9 +36,10 @@ Both widgets share the same native Win11 Per-Pixel Alpha engine (`22px` anti-ali
   <img src="assets/preview-health.png" alt="Daily Health & Stand-Up Reminder Widget — Expanded Planner, Compact Card & Break Popup" width="100%" />
 </div>
 
-- **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` included out of the box), with automatic rolling backups, optimistic version checks, formula protection, and a gentle **plan-ending reminder** when 2 or fewer scheduled days remain.
-- **Smart 40m → 5m Stand-Up Break Reminder** — Monitors real active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection. Resets automatically if you step away for 5+ minutes before the limit; once 40 active minutes are reached, displays a **topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) and waits for explicit two-step confirmation: click **Stand Up** to start the 5-minute break, and click **Resume Timer** when back at your desk to begin the next cycle.
-- **Session-Only Privacy Mask** — Automatically masks sensitive schedule notes, appointments, and health entries in desktop compact mode and on startup; unlock temporarily inside expanded view (auto-relocks on collapse).
+- **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` copied on first run), with pre-write lock checks, atomic file replacement, 20-file rolling auto-backups (never pruned on failed writes), optimistic version checks, formula protection, and a gentle **plan-ending reminder** when 2 or fewer scheduled days remain.
+- **Smart 40m → 5m Stand-Up Break Reminder** — Monitors active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection (including auto-reset if you step away during a snooze). Once 40 active minutes are reached, displays a **top-center topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) with explicit two-step confirmation: click **Stand Up** to start the break, and **Resume Timer** when back at your desk.
+- **Built-In Chime Alerts & Seamless Break BGM (Zero Extra Dependencies)** — Uses native Windows `winsound` for soft reminder chimes (`stand_up`, `break_done`, `resume_work`) and a dedicated single-thread `winmm` MCI `waveaudio` engine for a gentle 24-second seamless-looping standing-break ambient pad (`sounds/*.wav`, auto-generated on first launch and freely replaceable with your own `.wav` files). Includes independent **Reminder Sounds** and **Break Music** toggles across Settings, right-click menu, and system tray, plus Settings audition buttons.
+- **Backend-Enforced Session Privacy Mask** — Automatically redacts sensitive schedule notes, appointments, and body-status items on the backend before pushing data to the UI while locked (and blocks edits to sensitive rows until unlocked in expanded view; auto-relocks and clears frontend memory on collapse).
 
 ---
 
@@ -54,18 +57,19 @@ pip install -r requirements.txt
 
 - **Launch AI Token Widget**: Double-click `launch_widget.vbs` or `start_widget.bat` (debug: `python widget_app.py`)
 - **Launch Daily Health & Stand-Up Widget**: Double-click `health-widget\launch_widget.vbs` or `health-widget\start_widget.bat` (debug: `python health-widget\widget_app.py`)
+- **Run Offline Regression Tests**: `python -B -m unittest discover -s tests -v`
 
-> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`.
+> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`, `HEALTH_GLASS_WORK_SEC`, `HEALTH_GLASS_BREAK_SEC`, `HEALTH_GLASS_SNOOZE_SEC`.
 
 ## Controls
 
 - **Drag top bar** to move · **Double-click top bar** to expand / collapse
 - **Drag edges or corners** to resize smoothly in 8 directions (compact min `228×240`)
-- **Right-click**, use the **system tray**, or click **`中文 / EN`** in expanded view to switch language (defaults to **English**), glass theme, privacy mask, break preview, reset, and Windows auto-start · **`F5`** to refresh
+- **Right-click**, use the **system tray**, or open **Settings** / **`中文 / EN`** in expanded view to toggle language (defaults to **English**), **Dark / Light / Auto** glass theme, reminder sounds & break music (with audition), privacy mask, isolated popup preview, geometry reset, and Windows auto-start · **`F5`** to refresh
 
 ## Privacy
 
-Zero outbound HTTP requests, strict `connect-src 'none'` WebView2 CSP, read-only SQLite access (`?mode=ro`), and all local state, backups, personal workbooks, and caches ignored via `.gitignore`.
+Zero outbound HTTP requests, strict `connect-src 'none'` WebView2 CSP, read-only SQLite access (`?mode=ro`), backend-filtered privacy masking while locked, and all local configs, backups, generated WAVs, personal workbooks, and caches ignored via `.gitignore`.
 
 ## License
 

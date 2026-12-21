@@ -1,5 +1,7 @@
 import ctypes
+import json
 import os
+import re
 import sys
 import winreg
 from ctypes import wintypes
@@ -154,6 +156,10 @@ user32.ShowWindow.restype = wintypes.BOOL
 user32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
 user32.GetCursorPos.restype = wintypes.BOOL
 
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsWindowVisible.restype = wintypes.BOOL
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
 user32.GetWindowRect.restype = wintypes.BOOL
 
@@ -374,8 +380,7 @@ def get_monitor_work_area_for_point(x: int, y: int):
     return get_primary_work_area()
 
 
-def get_monitor_work_area_for_window(hwnd: int):
-    """Return (left, top, right, bottom) physical work area of the monitor containing hwnd."""
+def get_monitor_bounds_for_window(hwnd: int, *, work_only=False):
     if hwnd:
         MONITOR_DEFAULTTONEAREST = 2
         hmon = user32.MonitorFromWindow(_hwnd_ptr(hwnd), MONITOR_DEFAULTTONEAREST)
@@ -383,9 +388,13 @@ def get_monitor_work_area_for_window(hwnd: int):
             mi = MONITORINFO()
             mi.cbSize = ctypes.sizeof(MONITORINFO)
             if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
-                r = mi.rcWork
+                r = mi.rcWork if work_only else mi.rcMonitor
                 return int(r.left), int(r.top), int(r.right), int(r.bottom)
     return get_primary_work_area()
+
+
+def get_monitor_work_area_for_window(hwnd: int):
+    return get_monitor_bounds_for_window(hwnd, work_only=True)
 
 
 def get_virtual_screen_bounds():
@@ -419,11 +428,84 @@ def clamp_position_to_work_area(x: int, y: int, width: int, height: int, work_ar
     return int(cx), int(cy)
 
 
+def get_health_rect(scale):
+    """Physical XYWH. Checks live window first, then monorepo and sibling config fallbacks."""
+    hwnd = user32.FindWindowW(None, "每日运动与健康 液态玻璃小组件")
+    if hwnd and user32.IsWindowVisible(hwnd):
+        rect = get_window_rect(hwnd)
+        if rect[2] > 0 and rect[3] > 0:
+            return rect
+    base = os.path.dirname(__file__)
+    candidates = (
+        os.path.join(base, "health-widget", "widget_config.json"),
+        os.path.join(base, "..", "health-glass-widget", "widget_config.json"),
+    )
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
+            values = data["x"], data["y"], data.get("compact_width", 252), data.get("compact_height", 276)
+            if any(isinstance(v, bool) for v in values):
+                continue
+            rect = tuple(round(float(v) * scale) for v in values)
+            if min(rect[2:]) > 0:
+                return rect
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            continue
+    return None
+
+
+def compute_expanded_rect(compact_rect, exp_size, work_area, peer_rect=None, gap=14):
+    """XYWH rectangles, LTRB work area. All inputs including gap use the same units."""
+    x, y, w, h = compact_rect
+    left, top, right, bottom = work_area
+    ew, eh = min(exp_size[0], right - left), min(exp_size[1], bottom - top)
+    xs = (x, x + w - ew)
+    ys = (y, y + h - eh)
+
+    def clamp(a, b):
+        return clamp_position_to_work_area(a, b, ew, eh, work_area)
+
+    nx, ny = clamp(xs[x + ew > right], ys[y + eh > bottom])
+    if peer_rect is None:
+        return nx, ny, ew, eh
+
+    px, py, pw, ph = peer_rect
+    pr, pb = px + pw, py + ph
+    candidates = [(nx, ny)]
+    candidates.extend(clamp(a, b) for a in xs for b in ys)
+    for a in (px - gap - ew, pr + gap):
+        candidates.extend(clamp(a, b) for b in (*ys, py, pb - eh))
+    for b in (py - gap - eh, pb + gap):
+        candidates.extend(clamp(a, b) for a in (*xs, px, pr - ew))
+    # When every placement overlaps, the minimum area occurs at a work-area corner.
+    candidates.extend((a, b) for a in (left, right - ew) for b in (top, bottom - eh))
+
+    def score(pos):
+        a, b = pos
+        dx = max(0, min(a + ew, pr) - max(a, px))
+        dy = max(0, min(b + eh, pb) - max(b, py))
+        return dx * dy, (a - nx) ** 2 + (b - ny) ** 2
+
+    a, b = min(candidates, key=score)
+    return a, b, ew, eh
+
+
 def get_autostart_enabled() -> bool:
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_READ) as key:
             val, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
-            return bool(val)
+            match = re.fullmatch(r'\s*(?:"([^"]+)"|(\S+))\s+(?:"([^"]+)"|(\S+))\s*', val)
+            if not match:
+                return False
+            exe, script = match[1] or match[2], match[3] or match[4]
+            expected = os.path.join(os.path.dirname(os.path.abspath(__file__)), "widget_app.py")
+            return (os.path.isabs(exe) and os.path.isfile(exe)
+                    and os.path.basename(exe).lower() in ("python.exe", "pythonw.exe")
+                    and os.path.isabs(script)
+                    and os.path.normcase(os.path.normpath(script)) == os.path.normcase(expected))
     except FileNotFoundError:
         return False
     except Exception:

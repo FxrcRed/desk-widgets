@@ -7,42 +7,55 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(APP_DIR, "widget_config.json")
 
 
-def _default_position_below_token_widget():
-    """Default right below token-glass-widget if its config exists, else None (top-right)."""
-    token_cfg = os.path.join(os.path.dirname(APP_DIR), "widget_config.json")
-    try:
-        if os.path.isfile(token_cfg):
+def token_compact_rect():
+    parent = os.path.dirname(APP_DIR)
+    candidates = (
+        os.path.join(parent, "widget_config.json"),
+        os.path.join(parent, "token-glass-widget", "widget_config.json"),
+    )
+    for token_cfg in candidates:
+        if not os.path.isfile(token_cfg):
+            continue
+        try:
             with open(token_cfg, "r", encoding="utf-8") as f:
                 data = json.load(f)
             tx = data.get("x")
             ty = data.get("y")
             th = int(data.get("compact_height", 276))
-            if isinstance(tx, (int, float)) and isinstance(ty, (int, float)):
-                return int(round(tx)), int(round(ty)) + th + 14
-    except Exception:
-        pass
-    return None, None
+            if (
+                isinstance(tx, (int, float))
+                and isinstance(ty, (int, float))
+                and not isinstance(tx, bool)
+                and not isinstance(ty, bool)
+            ):
+                return int(round(tx)), int(round(ty)), int(data.get("compact_width", 252)), th
+        except Exception:
+            continue
+    return None
 
 
-_DEF_X, _DEF_Y = _default_position_below_token_widget()
+def _default_position_below_token_widget():
+    peer = token_compact_rect()
+    return (peer[0], peer[1] + peer[3] + 14) if peer else (None, None)
+
 
 # Note: privacy_mask is intentionally session-only (never persisted as unlocked across restarts)
 DEFAULT_CONFIG = {
-    "mode": "compact",            # "compact" | "expanded"
-    "x": _DEF_X,                  # logical saved pos; None => top-right corner
-    "y": _DEF_Y,
+    "mode": "compact",            # Startup only
+    "x": None,                  # logical saved pos; None => top-right corner
+    "y": None,
     "compact_width": 252,
     "compact_height": 276,
     "expanded_width": 700,
     "expanded_height": 560,
-    "always_on_top": False,       # Desktop-only mode for main widget
     "glass_theme": "dark",        # "dark" | "light" | "auto"
     "language": "en",             # "en" | "zh"
     "work_minutes": 40,           # Continuous active computer usage before stand-up prompt
     "break_minutes": 5,           # Stand-up break duration
     "snooze_minutes": 10,         # Snooze duration
+    "sound_enabled": True,
+    "bgm_enabled": True,
     "reminder_enabled": True,     # Enable/disable stand-up reminder
-    "refresh_seconds": 30,        # Excel watch fallback interval
 }
 
 MIN_SIZES = {
@@ -77,13 +90,11 @@ class ConfigStore:
             self._sanitize_locked()
 
     def _sanitize_locked(self):
-        if self.data.get("mode") not in ("compact", "expanded"):
-            self.data["mode"] = "compact"
+        self.data["mode"] = "compact"
         if self.data.get("glass_theme") not in ("dark", "light", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
             self.data["language"] = "en"
-        self.data["always_on_top"] = False
         self.data["reminder_enabled"] = bool(self.data.get("reminder_enabled", True))
 
         for coord_k in ("x", "y"):
@@ -117,7 +128,6 @@ class ConfigStore:
             ("work_minutes", 10, 120, 40),
             ("break_minutes", 1, 30, 5),
             ("snooze_minutes", 1, 30, 10),
-            ("refresh_seconds", 5, 600, 30),
         ):
             raw = self.data.get(key, default)
             try:

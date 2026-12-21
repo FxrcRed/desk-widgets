@@ -7,6 +7,7 @@
 **/widget.log
 **/health_state.json
 **/backups/
+**/sounds/*.wav
 history_archive.json
 token-dashboard.html
 **/*.xlsx

@@ -91,7 +91,7 @@ def get_current_wallpaper_source():
     return None, str(style), str(tile)
 
 
-def _fit_wallpaper(img: Image.Image, target_w: int, target_h: int, screen_w: int, screen_h: int, style: str, tile: str) -> Image.Image:
+def _fit_wallpaper(img: Image.Image, target_w: int, target_h: int, screen_w: int, style: str, tile: str) -> Image.Image:
     """Match Windows desktop wallpaper placement accurately even on downsampled working canvas."""
     iw, ih = img.size
     if iw <= 0 or ih <= 0:
@@ -141,9 +141,9 @@ class WallpaperBlurCache:
         self.version = 0
         self._lock = threading.Lock()
 
-    def ensure_blurred(self) -> dict:
+    def ensure_blurred(self, screen_size=None) -> dict:
         with self._lock:
-            sw, sh = get_primary_screen_physical_size()
+            sw, sh = screen_size or get_primary_screen_physical_size()
             src_path, style, tile = get_current_wallpaper_source()
             if not src_path:
                 self._last_sig = None
@@ -164,7 +164,7 @@ class WallpaperBlurCache:
                 work_h = max(1, int(round(sh * (work_w / sw))))
                 with Image.open(src_path) as raw:
                     rgb = ImageOps.exif_transpose(raw).convert("RGB")
-                    fitted = _fit_wallpaper(rgb, work_w, work_h, sw, sh, style, tile)
+                    fitted = _fit_wallpaper(rgb, work_w, work_h, sw, style, tile)
                 blurred = fitted.filter(ImageFilter.GaussianBlur(radius=18))
                 blurred = ImageEnhance.Color(blurred).enhance(1.24)
 

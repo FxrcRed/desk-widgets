@@ -58,7 +58,7 @@ class WidgetTray:
             pystray.MenuItem(
                 lambda item: (
                     self._t("收起为紧凑模式", "Collapse to Compact")
-                    if c.config.get("mode") == "expanded"
+                    if c.mode == "expanded"
                     else self._t("展开详细视图", "Expand Detailed View")
                 ),
                 lambda icon, item: c.toggle_mode(),

@@ -49,11 +49,11 @@
     const en = t.language !== "zh";
     const workMin = t.work_minutes || Math.max(1, Math.round((t.work_sec || 2400) / 60));
     const snoozeMin = t.snooze_minutes || 10;
-    currentPhase = t.phase || "reminding";
+    currentPhase = t.preview_active ? "preview" : t.phase;
 
     btnSnooze.textContent = en ? `Snooze ${snoozeMin}m` : `延后 ${snoozeMin} 分钟`;
 
-    if (t.preview_active && t.phase !== "reminding" && t.phase !== "resting" && t.phase !== "break_done") {
+    if (currentPhase === "preview") {
       dot.className = "rem-dot";
       title.textContent = en ? "Preview · Time to Stand Up" : "预览 · 该起来活动了";
       clock.textContent = fmtMMSS(t.break_sec || 300);
@@ -63,10 +63,9 @@
       fill.className = "rem-fill";
       fill.style.width = "100%";
       btnStart.hidden = false;
-      btnStart.textContent = en ? "Stand Up" : "站起来休息";
+      btnStart.textContent = en ? "Close Preview" : "关闭预览";
       btnSnooze.hidden = true;
-      btnSkip.hidden = false;
-      btnSkip.textContent = en ? "Close Preview" : "关闭预览";
+      btnSkip.hidden = true;
       return;
     }
 
@@ -112,7 +111,8 @@
   }
 
   document.getElementById("btn-start-rest").addEventListener("click", () => {
-    if (currentPhase === "break_done") api()?.start_next();
+    if (currentPhase === "preview") api()?.dismiss_preview();
+    else if (currentPhase === "break_done") api()?.start_next();
     else api()?.start_break();
   });
   document.getElementById("btn-snooze").addEventListener("click", () => api()?.snooze());

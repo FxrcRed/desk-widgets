@@ -63,8 +63,10 @@ def _is_sensitive_text(text: str) -> bool:
 def _has_clinic_dept(text: str) -> bool:
     if not text:
         return False
-    low = text.lower()
-    return any(k in low for k in ("医院", "门诊", "诊疗", "clinic", "hospital"))
+    return bool(re.search(
+        r"医院|门诊|诊疗|clinic|hospital|(?:内|外|儿|妇产?|产|眼|口腔|耳鼻喉|耳鼻咽喉|皮肤|"
+        r"精神|心理|康复|麻醉|心血管|内分泌|呼吸|消化|神经|肿瘤|"
+        r"急诊|全|检验|放射|中医|疼痛|风湿免疫|感染|针灸|正畸|牙)科", text, re.I))
 
 
 def _mask_schedule_title(title: str) -> str:
@@ -82,20 +84,20 @@ def _mask_schedule_title(title: str) -> str:
 
 
 def _classify_category(title: str) -> str:
-    t = title.replace("✓", "").strip().lower()
-    if any(k in t for k in ("力量", "下肢", "上肢", "后链", "核心", "strength", "upper", "lower")):
+    t = title.replace("✓", "").strip()
+    if any(k in t for k in ("力量", "下肢", "后链")):
         return "strength"
-    if any(k in t for k in ("有氧", "快走", "慢跑", "单车", "游泳", "cardio", "run", "walk", "cycle")):
+    if any(k in t for k in ("有氧", "快走", "单车")):
         return "cardio"
-    if any(k in t for k in CLINIC_KEYWORDS):
-        return "clinic"
-    if any(k in t for k in ("休息", "恢复", "未运动", "rest", "recovery")):
+    if any(k in t for k in ("休息", "出发", "未运动")):
         return "rest"
+    if _has_clinic_dept(t) or any(k in t for k in CLINIC_KEYWORDS):
+        return "clinic"
     return "other"
 
 
-def _parse_habit_cell(raw: str):
-    """Parse col F like '3×5 分钟 (2/3)' or '✓ 3×5 分钟'."""
+def _parse_pelvic_cell(raw: str):
+    """Parse col F like '3×5 分钟 (2/3)' or '✓ 3×5 分钟' or '只做反向放松'."""
     s = _clean_str(raw)
     done_flag = s.startswith("✓")
     body = s.lstrip("✓").strip()
@@ -115,15 +117,14 @@ def _parse_habit_cell(raw: str):
         "base": body or "3×5 分钟",
         "count": count,
         "target": target,
-        "relax_only": "放松" in body,
     }
 
 
-def _format_habit_cell(base: str, count: int, target: int = 3) -> str:
+def _format_pelvic_cell(base: str, count: int, target: int = 3) -> str:
     base = _clean_str(base) or "3×5 分钟"
     target = max(1, min(10, int(target)))
     count = max(0, min(target, int(count)))
-    if count <= 0:
+    if count <= 0 and target == 3:
         return base
     if count >= target:
         return f"✓ {base} ({target}/{target})"
@@ -188,6 +189,53 @@ def _set_literal_string(cell, text: str | None):
         cell.data_type = "s"
 
 
+def _check_replaceable(path):
+    # Windows replacement requires DELETE access with compatible sharing.
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    handle = create(path, 0x10000, 7, None, 3, 0, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
+def frontend_data(data, masked):
+    if not masked:
+        return dict(data, privacy_mask=False)
+
+    def schedule(row):
+        if not row or not row.get("any_sensitive"):
+            return row
+        title = row["plan_masked"]
+        if title == row["plan"]:
+            title = "日常调整"
+        return dict(row, plan=title, plan_masked=title, duration="—", duration_masked="—",
+                    detail="", note="")
+
+    def safe(items):
+        return [item for item in items if not item["sensitive"]]
+
+    result = dict(data, privacy_mask=True)
+    for key in ("today_row", "upcoming_clinic"):
+        result[key] = schedule(data.get(key))
+    result["schedule"] = [schedule(row) for row in data.get("schedule", [])]
+    result["conditions"] = [
+        dict(row, section="", name="••••", status="", action="") if row["sensitive"] else row
+        for row in data.get("conditions", [])]
+    result["exercises"] = [dict(group, items=safe(group["items"]))
+                           for group in safe(data.get("exercises", []))]
+    result["avoid_list"] = safe(data.get("avoid_list", []))
+    result["condition_footer"] = ""
+    result["title"] = "每日运动计划"
+    return result
+
+
 class HealthDataStore:
     """Loads & safely writes back daily_plan.xlsx with optimistic concurrency and rolling backups."""
 
@@ -195,7 +243,7 @@ class HealthDataStore:
         self.excel_path = excel_path or resolve_excel_path()
         self.state_path = state_path
         self._lock = threading.Lock()
-        self._last_sig = None
+        self._last_sig = None  # (exists, mtime_ns, size, last_load_ok)
         self._backup_seq = 0
         self._state = {"days": {}}
         self._load_state()
@@ -206,6 +254,9 @@ class HealthDataStore:
                 with open(self.state_path, "r", encoding="utf-8") as f:
                     obj = json.load(f)
                 if isinstance(obj, dict) and isinstance(obj.get("days"), dict):
+                    for record in obj["days"].values():
+                        if isinstance(record, dict):
+                            record.pop("pelvic_count", None)
                     self._state = obj
                     return
             except Exception:
@@ -230,7 +281,6 @@ class HealthDataStore:
     def _ensure_day_state_locked(self, iso_date: str) -> dict:
         days = self._state.setdefault("days", {})
         rec = days.setdefault(iso_date, {})
-        rec.setdefault("pelvic_count", 0)
         rec.setdefault("stand_breaks", 0)
         return rec
 
@@ -252,6 +302,7 @@ class HealthDataStore:
         prev_ex, prev_mt, prev_sz, prev_ok = self._last_sig
         if (cur[0], cur[1], cur[2]) != (prev_ex, prev_mt, prev_sz):
             return True
+        # Retry automatically if previous load failed while file exists
         if not prev_ok and cur[0]:
             return True
         return False
@@ -283,12 +334,22 @@ class HealthDataStore:
             if not os.path.exists(dst):
                 break
             self._backup_seq += 1
-        shutil.copyfile(self.excel_path, dst)
-        if not os.path.isfile(dst) or os.path.getsize(dst) <= 0:
-            raise OSError("创建备份文件失败，已中止写回以保护原表")
-
+        # Copy without copying stale mtime so backup creation time is accurate
         try:
-            auto_files = sorted([f for f in os.listdir(BACKUPS_DIR) if AUTO_BACKUP_RE.match(f)])
+            shutil.copyfile(self.excel_path, dst)
+            if os.path.getsize(dst) <= 0:
+                raise OSError("创建备份失败，已中止写回")
+        except Exception:
+            if os.path.isfile(dst):
+                os.remove(dst)
+            raise
+        return dst
+
+    def _prune_backups_locked(self):
+        try:
+            auto_files = sorted(
+                [f for f in os.listdir(BACKUPS_DIR) if AUTO_BACKUP_RE.match(f)]
+            )
             while len(auto_files) > MAX_BACKUPS:
                 oldest = auto_files.pop(0)
                 try:
@@ -299,22 +360,31 @@ class HealthDataStore:
             pass
 
     def _verify_expected_version_locked(self, expected_version: str | None):
-        if not expected_version:
-            return
         cur = self.get_file_version_str()
-        if cur != expected_version:
+        if expected_version and cur != expected_version:
             raise RuntimeError("表格已被外部修改，请先刷新后再保存")
+        return cur
 
     def _save_workbook_safely_locked(self, wb, pre_save_version: str):
+        # Verify no external modification raced between load and save
         if self.get_file_version_str() != pre_save_version:
             raise RuntimeError("表格在保存前被外部修改，请先刷新后再重试")
-        self._backup_excel_locked()
+        # Backup MUST succeed before modifying the original file
         tmp = f"{self.excel_path}.{os.getpid()}.{threading.get_ident()}.tmp.xlsx"
         try:
             wb.save(tmp)
+            # Final version check right before atomic replace so external edits during save are never overwritten
             if self.get_file_version_str() != pre_save_version:
                 raise RuntimeError("表格在写入期间被外部修改，已中止覆盖，请刷新后重试")
-            os.replace(tmp, self.excel_path)
+            _check_replaceable(self.excel_path)
+            backup = self._backup_excel_locked()
+            try:
+                self._verify_expected_version_locked(pre_save_version)
+                os.replace(tmp, self.excel_path)
+            except Exception:
+                os.remove(backup)
+                raise
+            self._prune_backups_locked()
             ex, mt, sz = self._file_version_tuple()
             self._last_sig = (ex, mt, sz, True)
         except PermissionError:
@@ -348,14 +418,12 @@ class HealthDataStore:
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "today_mmdd": today_mmdd,
                 "today_iso": today_iso,
-                "title": "每日运动安排",
-                "banner_note": "",
+                "title": "每日运动计划",
                 "schedule": [],
                 "today_row": None,
                 "upcoming_clinic": None,
                 "safe_alerts": [],
                 "conditions": [],
-                "condition_notice": "",
                 "condition_footer": "",
                 "exercises": [],
                 "avoid_list": [],
@@ -363,11 +431,7 @@ class HealthDataStore:
                     "done_count": 0,
                     "planned_workouts": 0,
                     "days_remaining": 0,
-                    "last_schedule_date": "",
                     "schedule_expiring": False,
-                    "stand_breaks_today": int(
-                        self._state.get("days", {}).get(today_iso, {}).get("stand_breaks", 0)
-                    ),
                 },
             }
 
@@ -386,8 +450,7 @@ class HealthDataStore:
             # ---- Sheet 1: 日程 ----
             if "日程" in wb.sheetnames:
                 ws = wb["日程"]
-                result["title"] = _clean_str(ws["A1"].value) or "每日运动安排"
-                result["banner_note"] = _clean_str(ws["A2"].value)
+                result["title"] = _clean_str(ws["A1"].value) or "每日运动计划"
 
                 cur_year = _extract_start_year(result["title"])
                 prev_month = None
@@ -405,25 +468,16 @@ class HealthDataStore:
                     raw_plan = _clean_str(ws.cell(r, 3).value)
                     duration = _clean_str(ws.cell(r, 4).value) or "—"
                     detail = _clean_str(ws.cell(r, 5).value)
-                    habit_raw = _clean_str(ws.cell(r, 6).value)
+                    pelvic_raw = _clean_str(ws.cell(r, 6).value)
                     note = _clean_str(ws.cell(r, 7).value)
 
                     is_done = raw_plan.startswith("✓")
                     clean_plan = raw_plan.lstrip("✓").strip()
                     category = _classify_category(clean_plan)
-                    habit_info = _parse_habit_cell(habit_raw)
+                    pelvic_info = _parse_pelvic_cell(pelvic_raw)
 
-                    day_state = self._state.get("days", {}).get(iso_date, {})
-                    habit_count = (
-                        habit_info["count"]
-                        if habit_info["count"] is not None
-                        else int(day_state.get("pelvic_count", 0))
-                    )
-                    if habit_info["count"] is not None:
-                        self._ensure_day_state_locked(iso_date)["pelvic_count"] = habit_info["count"]
-
+                    pelvic_count = pelvic_info["count"] or 0
                     is_today = iso_date == today_iso
-                    is_past = iso_date < today_iso
 
                     if category in ("strength", "cardio"):
                         planned_workouts += 1
@@ -451,24 +505,18 @@ class HealthDataStore:
                         "weekday": weekday,
                         "plan": clean_plan,
                         "plan_masked": _mask_schedule_title(clean_plan),
-                        "plan_sensitive": plan_sens,
-                        "raw_plan": raw_plan,
                         "done": is_done,
                         "category": category,
                         "duration": duration,
                         "duration_masked": "—" if dur_sens else duration,
-                        "duration_sensitive": dur_sens,
                         "detail": detail,
                         "detail_sensitive": detail_sens,
-                        "pelvic_base": habit_info["base"],
-                        "pelvic_count": max(0, min(habit_info["target"], habit_count)),
-                        "pelvic_target": habit_info["target"],
-                        "pelvic_relax_only": habit_info["relax_only"],
+                        "pelvic_count": max(0, min(pelvic_info["target"], pelvic_count)),
+                        "pelvic_target": pelvic_info["target"],
                         "note": note,
                         "note_sensitive": note_sens,
                         "any_sensitive": plan_sens or dur_sens or detail_sens or note_sens,
                         "is_today": is_today,
-                        "is_past": is_past,
                         "ex_group": ex_group,
                     }
                     schedule.append(item)
@@ -488,13 +536,11 @@ class HealthDataStore:
                 future_rows = [it for it in schedule if it["iso_date"] >= today_iso]
                 days_rem = len(future_rows)
                 result["stats"]["days_remaining"] = days_rem
-                result["stats"]["last_schedule_date"] = schedule[-1]["date"] if schedule else ""
                 result["stats"]["schedule_expiring"] = days_rem <= 2
 
             # ---- Sheet 2: 身体状况 ----
             if "身体状况" in wb.sheetnames:
                 ws = wb["身体状况"]
-                result["condition_notice"] = _clean_str(ws["A2"].value)
                 cur_section = "一般"
                 conditions = []
                 safe_alerts = []
@@ -504,6 +550,7 @@ class HealthDataStore:
                     c3 = _clean_str(ws.cell(r, 3).value)
                     if not c1 and not c2 and not c3:
                         continue
+                    # Identify section/footer banners strictly via merged cells
                     if _row_is_merged_banner(ws, r, min_span=3):
                         if c1.startswith("备注") or c1.startswith("建议"):
                             result["condition_footer"] = c1
@@ -537,7 +584,6 @@ class HealthDataStore:
                         safe_alerts.append({
                             "label": c1,
                             "short": c2[:18],
-                            "tone": "warn",
                         })
 
                 result["conditions"] = conditions
@@ -604,12 +650,11 @@ class HealthDataStore:
             return
         actual = _clean_str(ws.cell(row, 1).value)
         if actual != expected_name:
-            raise RuntimeError(f"身体状况行已变化（期望 {expected_name}，实际 {actual or '空'}），请先刷新再保存")
+            raise RuntimeError("身体状况行已变化，请先刷新再保存")
 
     def toggle_day_done(self, row: int, done=None, expected_version=None, expected_date_key=None) -> dict:
         with self._lock:
-            self._verify_expected_version_locked(expected_version)
-            pre_ver = self.get_file_version_str()
+            pre_ver = self._verify_expected_version_locked(expected_version)
             wb = openpyxl.load_workbook(self.excel_path)
             try:
                 ws = wb["日程"]
@@ -626,28 +671,20 @@ class HealthDataStore:
 
     def step_pelvic_count(self, row: int, iso_date: str, delta: int = 1, expected_version=None, expected_date_key=None) -> dict:
         with self._lock:
-            self._verify_expected_version_locked(expected_version)
-            pre_ver = self.get_file_version_str()
+            pre_ver = self._verify_expected_version_locked(expected_version)
             wb = openpyxl.load_workbook(self.excel_path)
             try:
                 ws = wb["日程"]
                 self._verify_schedule_row_identity_locked(ws, row, expected_date_key)
                 raw = _clean_str(ws.cell(row, 6).value)
-                info = _parse_habit_cell(raw)
-                cur_state = self._state.get("days", {}).get(iso_date, {})
-                cur = info["count"] if info["count"] is not None else int(cur_state.get("pelvic_count", 0))
+                info = _parse_pelvic_cell(raw)
+                cur = info["count"] or 0
                 target = info["target"]
                 nxt = (cur + delta) % (target + 1)
-                _set_literal_string(ws.cell(row, 6), _format_habit_cell(info["base"], nxt, target))
+                _set_literal_string(ws.cell(row, 6), _format_pelvic_cell(info["base"], nxt, target))
                 self._save_workbook_safely_locked(wb, pre_ver)
             finally:
                 wb.close()
-            rec = self._ensure_day_state_locked(iso_date)
-            rec["pelvic_count"] = nxt
-            try:
-                self._save_state_locked()
-            except Exception:
-                pass
         return self.load()
 
     def update_schedule_row(
@@ -655,15 +692,15 @@ class HealthDataStore:
         expected_version=None, expected_date_key=None
     ) -> dict:
         with self._lock:
-            self._verify_expected_version_locked(expected_version)
-            pre_ver = self.get_file_version_str()
+            pre_ver = self._verify_expected_version_locked(expected_version)
             wb = openpyxl.load_workbook(self.excel_path)
             try:
                 ws = wb["日程"]
                 self._verify_schedule_row_identity_locked(ws, row, expected_date_key)
                 clean_plan = _clean_str(plan).lstrip("✓").strip()
-                if clean_plan:
-                    _set_literal_string(ws.cell(row, 3), f"✓ {clean_plan}" if done else clean_plan)
+                if not clean_plan:
+                    raise ValueError("训练内容不能为空")
+                _set_literal_string(ws.cell(row, 3), f"✓ {clean_plan}" if done else clean_plan)
                 _set_literal_string(ws.cell(row, 4), _clean_str(duration) or "—")
                 _set_literal_string(ws.cell(row, 7), _clean_str(note) or None)
                 self._save_workbook_safely_locked(wb, pre_ver)
@@ -676,8 +713,7 @@ class HealthDataStore:
         expected_version=None, expected_name=None
     ) -> dict:
         with self._lock:
-            self._verify_expected_version_locked(expected_version)
-            pre_ver = self.get_file_version_str()
+            pre_ver = self._verify_expected_version_locked(expected_version)
             wb = openpyxl.load_workbook(self.excel_path)
             try:
                 ws = wb["身体状况"]

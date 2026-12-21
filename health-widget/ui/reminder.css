@@ -1,5 +1,4 @@
 :root {
-  --c-blue: #0A84FF;
   --c-green: #30D158;
   --c-orange: #FF9F0A;
 
@@ -25,7 +24,6 @@
 }
 
 html[data-theme="light"] {
-  --c-blue: #007AFF;
   --c-green: #34C759;
   --c-orange: #FF9500;
 

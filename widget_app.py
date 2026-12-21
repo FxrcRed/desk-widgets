@@ -102,10 +102,9 @@ class WidgetController:
         self._refresh_lock = threading.Lock()
         self._refresh_flag_lock = threading.Lock()
         self._is_refreshing = False
-        self._suppress_geo_save = False
-        self._geo_lock = threading.Lock()
-        self._geo_timer = None
-        self._mode_gen = 0
+        self._placing_window = False
+        self._compact_scale = 1.0
+        self._compact_home = None
         self._hwnd = 0
         self._form = None
         self._bottom_hook = None
@@ -114,7 +113,7 @@ class WidgetController:
         self._new_win_handler = None
         self._cleanup_lock = threading.Lock()
         self._cleaned_up = False
-        self._expand_anchor = None
+        self.mode = "compact"
 
         self._drag_lock = threading.Lock()
         self._drag_ctx = None
@@ -142,12 +141,6 @@ class WidgetController:
         if self._stop_event.is_set():
             return
         self._js_queue.put(script)
-
-    def _cancel_geo_timer(self):
-        with self._geo_lock:
-            if self._geo_timer is not None:
-                self._geo_timer.cancel()
-                self._geo_timer = None
 
     # ---- WinForms UI thread dispatch ----
     def _invoke_ui(self, fn, async_call=True):
@@ -183,31 +176,37 @@ class WidgetController:
             return False
         return wg.is_windows_dark_mode()
 
-    def _get_wallpaper_alignment(self, override_px=None, override_py=None):
+    def _refresh_wallpaper(self, force=False):
+        # Refit the source on a different aspect ratio, never in the per-frame drag path.
+        size = None
+        if self._hwnd:
+            left, top, right, bottom = wg.get_monitor_bounds_for_window(self._hwnd)
+            size = (right - left, bottom - top)
+        if force or size != (self.wp_meta.get("screen_w"), self.wp_meta.get("screen_h")):
+            self.wp_meta = self.wp_cache.ensure_blurred(size)
+
+    def _get_wallpaper_alignment(self):
         scale = self._get_scale()
-        sw = self.wp_meta.get("screen_w", 1920)
-        sh = self.wp_meta.get("screen_h", 1080)
-        if override_px is not None and override_py is not None:
-            lx = round(override_px / scale, 2)
-            ly = round(override_py / scale, 2)
-        elif self._hwnd:
-            px, py, _, _ = wg.get_window_rect(self._hwnd)
-            lx = round(px / scale, 2)
-            ly = round(py / scale, 2)
+        if self._hwnd:
+            px, py, pw, ph = wg.get_window_rect(self._hwnd)
+            left, top, right, bottom = wg.get_monitor_bounds_for_window(self._hwnd)
+            sw, sh = max(right - left, pw), max(bottom - top, ph)
+            dx = max(0, min(px - left, sw - pw))
+            dy = max(0, min(py - top, sh - ph))
         else:
-            lx = float(self.config.get("x") or 0)
-            ly = float(self.config.get("y") or 0)
+            sw, sh = self.wp_meta.get("screen_w", 1920), self.wp_meta.get("screen_h", 1080)
+            dx = dy = 0
         return {
             "ok": bool(self.wp_meta.get("ok")),
             "version": self.wp_meta.get("version", 0),
             "screen_lw": round(sw / scale, 2),
             "screen_lh": round(sh / scale, 2),
-            "win_lx": lx,
-            "win_ly": ly,
+            "win_lx": round(dx / scale, 2),
+            "win_ly": round(dy / scale, 2),
         }
 
-    def _push_wallpaper_alignment(self, override_px=None, override_py=None):
-        wp = self._get_wallpaper_alignment(override_px, override_py)
+    def _push_wallpaper_alignment(self):
+        wp = self._get_wallpaper_alignment()
         payload = json.dumps(wp, ensure_ascii=False)
         self._push_js(f"window.onWallpaperSync && window.onWallpaperSync({payload})")
 
@@ -243,7 +242,9 @@ class WidgetController:
         max_w, max_h = MAX_SIZES[mode]
         self._form.MinimumSize = Size(0, 0)
         self._form.MaximumSize = Size(int(round(max_w * scale)), int(round(max_h * scale)))
-        self._form.MinimumSize = Size(int(round(min_w * scale)), int(round(min_h * scale)))
+        left, top, right, bottom = wg.get_monitor_work_area_for_window(self._hwnd)
+        self._form.MinimumSize = Size(min(round(min_w * scale), right - left),
+                                      min(round(min_h * scale), bottom - top))
 
     def _attach_navigation_guard(self):
         """Harden WebView2: lock navigation to index.html, disable external drop, popups, and accidental zoom."""
@@ -338,7 +339,7 @@ class WidgetController:
                 self._push_state()
 
             form.update_title_bar_theme = on_sys_theme_change
-            self._apply_size_bounds(self.config.get("mode", "compact"))
+            self._apply_size_bounds(self.mode)
             self._place_initial_window()
             self._apply_initial_glass()
             wg.pin_to_desktop_bottom(self._hwnd)
@@ -361,16 +362,15 @@ class WidgetController:
 
                     threading.Thread(target=_recover, daemon=True).start()
                     return
-                if not self._suppress_geo_save and self._drag_ctx is None:
-                    self._schedule_geometry_save()
+                if not self._placing_window and self._drag_ctx is None:
+                    self._push_wallpaper_alignment()
 
             def on_location_changed(sender, e):
-                if self._suppress_geo_save or self._drag_ctx is not None:
+                if self._placing_window or self._drag_ctx is not None:
                     return
                 if form.WindowState == WinForms.FormWindowState.Minimized:
                     return
                 self._push_wallpaper_alignment()
-                self._schedule_geometry_save()
 
             def on_deactivate(sender, e):
                 wg.pin_to_desktop_bottom(self._hwnd)
@@ -382,92 +382,55 @@ class WidgetController:
 
         self._invoke_ui(init_on_ui, async_call=False)
 
+    def _compact_rect(self, scale):
+        w, h = self.config.get_mode_size("compact")
+        pw, ph = round(w * scale), round(h * scale)
+        x, y = self.config.get("x"), self.config.get("y")
+        if x is None or y is None:
+            left, top, right, _ = wg.get_monitor_work_area_for_window(self._hwnd)
+            margin = round(24 * scale)
+            return max(left, right - pw - margin), top + margin, pw, ph
+        return round(x * scale), round(y * scale), pw, ph
+
+    def _visible_compact_rect(self):
+        px, py, pw, ph = self._compact_home or self._compact_rect(self._compact_scale)
+        wa = wg.get_monitor_work_area_for_point(px + pw // 2, py + ph // 2)
+        left, top, right, bottom = wa
+        if px + pw <= left or px >= right or py + ph <= top or py >= bottom:
+            px, py = wg.clamp_position_to_work_area(px, py, pw, ph, wa)
+        return px, py, pw, ph
+
+    def _expanded_rect(self, compact_rect, scale):
+        size = tuple(round(v * scale) for v in self.config.get_mode_size("expanded"))
+        wa = wg.get_monitor_work_area_for_window(self._hwnd)
+        peer = wg.get_health_rect(scale)
+        return wg.compute_expanded_rect(compact_rect, size, wa, peer, round(14 * scale))
+
     def _place_initial_window(self):
         if not self._hwnd:
             return
-        scale = self._get_scale()
-        mode = self.config.get("mode", "compact")
-        w, h = self.config.get_mode_size(mode)
-        pw, ph = int(round(w * scale)), int(round(h * scale))
-
-        saved_x = self.config.get("x")
-        saved_y = self.config.get("y")
-        if saved_x is None or saved_y is None:
-            wa = wg.get_monitor_work_area_for_window(self._hwnd)
-            wa_l, wa_t, wa_r, wa_b = wa
-            margin = int(round(24 * scale))
-            px = wa_r - pw - margin
-            py = wa_t + margin
-        else:
-            px = int(round(saved_x * scale))
-            py = int(round(saved_y * scale))
-            wa = wg.get_monitor_work_area_for_point(px + pw // 2, py + ph // 2)
-        px, py = wg.clamp_position_to_work_area(px, py, pw, ph, wa)
-
-        self._suppress_geo_save = True
+        self._compact_scale = self._get_scale()
+        self._compact_home = self._compact_rect(self._compact_scale)
+        self._placing_window = True
         try:
-            wg.set_window_bounds(self._hwnd, px, py, pw, ph)
+            rect = self._visible_compact_rect()
+            if self.mode == "expanded":  # Reset preserves the current view.
+                rect = self._expanded_rect(rect, self._compact_scale)
+            wg.set_window_bounds(self._hwnd, *rect)
         finally:
-            self._suppress_geo_save = False
-        self._push_wallpaper_alignment(px, py)
-
-    def _schedule_geometry_save(self):
-        with self._geo_lock:
-            if self._geo_timer is not None:
-                self._geo_timer.cancel()
-            gen = self._mode_gen
-            timer = threading.Timer(0.35, self._persist_current_geometry, kwargs={"expected_gen": gen})
-            timer.daemon = True
-            self._geo_timer = timer
-            timer.start()
-
-    def _persist_current_geometry(self, override_rect=None, override_mode=None, expected_gen=None):
-        if expected_gen is not None:
-            with self._geo_lock:
-                if expected_gen != self._mode_gen:
-                    return
-        if override_rect is not None:
-            px, py, pw, ph = override_rect
-        elif self._hwnd:
-            px, py, pw, ph = wg.get_window_rect(self._hwnd)
-        else:
-            return
-        if pw <= 0 or ph <= 0:
-            return
-        scale = self._get_scale()
-        lx = int(round(px / scale))
-        ly = int(round(py / scale))
-        lw = int(round(pw / scale))
-        lh = int(round(ph / scale))
-        mode = override_mode or self.config.get("mode", "compact")
-        self.config.update(
-            x=lx,
-            y=ly,
-            **{f"{mode}_width": lw, f"{mode}_height": lh},
-        )
-
-    def _infer_anchor_from_rect(self, x: int, y: int, w: int, h: int, wa):
-        ml, mt, mr, mb = wa
-        dist_left = abs(x - ml)
-        dist_right = abs(mr - (x + w))
-        dist_top = abs(y - mt)
-        dist_bottom = abs(mb - (y + h))
-        return {
-            "right": dist_right <= dist_left,
-            "bottom": dist_bottom < dist_top,
-        }
+            self._placing_window = False
+        self._push_wallpaper_alignment()
 
     # ---- Smooth Pointer-Capture Move & 8-Direction Resize (Synchronized, Zero Wallpaper Phase Lag) ----
     def begin_pointer_op(self, edge: str, seq=None):
         if not self._hwnd or edge not in wg.VALID_POINTER_EDGES:
             return False
-        self._cancel_geo_timer()
         mx, my = wg.get_cursor_pos()
         wx, wy, ww, wh = wg.get_window_rect(self._hwnd)
         if ww <= 0 or wh <= 0:
             return False
         scale = self._get_scale()
-        mode = self.config.get("mode", "compact")
+        mode = self.mode
         min_w, min_h = MIN_SIZES[mode]
         max_w, max_h = MAX_SIZES[mode]
         wa = wg.get_monitor_work_area_for_window(self._hwnd)
@@ -534,7 +497,7 @@ class WidgetController:
 
         # Synchronous UI-thread SetWindowPos so wallpaper offset returned below matches exact moved frame
         self._invoke_ui(lambda: wg.set_window_bounds(self._hwnd, x, y, w, h), async_call=False)
-        return self._get_wallpaper_alignment(x, y)
+        return self._get_wallpaper_alignment()
 
     def end_pointer_op(self, seq=None):
         with self._drag_lock:
@@ -544,20 +507,34 @@ class WidgetController:
             if seq is not None and ctx.get("seq") is not None and ctx.get("seq") != seq:
                 return False
             self._drag_ctx = None
-        if ctx and self._hwnd:
-            rect = wg.get_window_rect(self._hwnd)
-            if ctx.get("mode") == "expanded":
-                wa = wg.get_monitor_work_area_for_window(self._hwnd)
-                self._expand_anchor = self._infer_anchor_from_rect(*rect, wa)
-            self._persist_current_geometry(override_rect=rect)
-            self._push_wallpaper_alignment(rect[0], rect[1])
-            return True
-        return False
+        mode = ctx["mode"]
+        if not self._hwnd or mode != self.mode:
+            return False
+        px, py, pw, ph = wg.get_window_rect(self._hwnd)
+        if pw <= 0 or ph <= 0:
+            return False
+        scale = self._get_scale()
+        if mode == "compact":
+            updates = {"x": round(px / scale), "y": round(py / scale)}
+            if ctx["edge"] != "move":
+                updates["compact_width"] = round(pw / scale)
+                updates["compact_height"] = round(ph / scale)
+            self.config.update(**updates)
+            self._compact_scale = scale
+            self._compact_home = (px, py, pw, ph)
+        elif ctx["edge"] != "move":
+            self.config.update(
+                expanded_width=round(pw / scale),
+                expanded_height=round(ph / scale),
+            )
+        self._refresh_wallpaper()
+        self._push_wallpaper_alignment()
+        return True
 
     # ---- State & Data Push ----
     def get_ui_state(self):
         snap = self.config.snapshot()
-        snap["always_on_top"] = False
+        snap["mode"] = self.mode
         snap["effective_theme"] = "dark" if self._effective_dark() else "light"
         snap["autostart"] = self.is_autostart_enabled()
         snap["refreshing"] = self._is_refreshing
@@ -576,30 +553,16 @@ class WidgetController:
 
     # ---- Mode Origin Prediction & Atomic Window Resize ----
     def _compute_target_geometry(self, target_mode: str):
-        x0, y0, w0, h0 = wg.get_window_rect(self._hwnd)
-        scale = self._get_scale()
-        target_w, target_h = self.config.get_mode_size(target_mode)
-        w1, h1 = int(round(target_w * scale)), int(round(target_h * scale))
-        wa = wg.get_monitor_work_area_for_window(self._hwnd)
-        ml, mt, mr, mb = wa
-        pad = int(round(12 * scale))
-
-        w1 = min(w1, max(200, (mr - ml) - pad * 2))
-        h1 = min(h1, max(200, (mb - mt) - pad * 2))
-
+        rect = wg.get_window_rect(self._hwnd)
+        x0, y0, w0, h0 = rect
         if target_mode == "expanded":
-            anchor_right = (x0 + w1) > (mr - pad)
-            anchor_bottom = (y0 + h1) > (mb - pad)
+            scale = self._get_scale()
+            x1, y1, w1, h1 = self._expanded_rect(rect, scale)
         else:
-            anc = self._expand_anchor or self._infer_anchor_from_rect(x0, y0, w0, h0, wa)
-            anchor_right = bool(anc.get("right"))
-            anchor_bottom = bool(anc.get("bottom"))
-
-        x1 = ((x0 + w0) - w1) if anchor_right else x0
-        y1 = ((y0 + h0) - h1) if anchor_bottom else y0
-        x1 = max(ml + pad, min(x1, mr - pad - w1))
-        y1 = max(mt + pad, min(y1, mb - pad - h1))
-
+            scale = self._compact_scale
+            x1, y1, w1, h1 = self._visible_compact_rect()
+        anchor_right = abs(x1 + w1 - x0 - w0) < abs(x1 - x0)
+        anchor_bottom = abs(y1 + h1 - y0 - h0) < abs(y1 - y0)
         ox = "right" if anchor_right else "left"
         oy = "bottom" if anchor_bottom else "top"
         return {
@@ -609,8 +572,6 @@ class WidgetController:
             "h1": int(h1),
             "target_lw": int(round(w1 / scale)),
             "target_lh": int(round(h1 / scale)),
-            "anchor_right": anchor_right,
-            "anchor_bottom": anchor_bottom,
             "origin": f"{ox} {oy}",
         }
 
@@ -623,53 +584,40 @@ class WidgetController:
         """Atomic Win32 window resize while frontend shell is faded out (zero redundant DWM redraws)."""
         if target_mode not in ("compact", "expanded") or not self._hwnd:
             return None
-        with self._geo_lock:
-            self._mode_gen += 1
-            if self._geo_timer is not None:
-                self._geo_timer.cancel()
-                self._geo_timer = None
-
-        cur_mode = self.config.get("mode", "compact")
+        cur_mode = self.mode
         if target_mode == cur_mode:
-            x, y, w, h = wg.get_window_rect(self._hwnd)
+            _, _, w, h = wg.get_window_rect(self._hwnd)
             scale = self._get_scale()
             return {
                 "origin": self.preview_mode_origin(target_mode),
                 "target_lw": int(round(w / scale)),
                 "target_lh": int(round(h / scale)),
                 "state": self.get_ui_state(),
-                "wallpaper": self._get_wallpaper_alignment(x, y),
+                "wallpaper": self._get_wallpaper_alignment(),
             }
 
-        # Persist current mode's latest size before switching
-        self._persist_current_geometry(override_mode=cur_mode)
+        with self._drag_lock:
+            self._drag_ctx = None
+        if target_mode == "expanded":
+            self._compact_scale = self._get_scale()
+            self._compact_home = self._compact_rect(self._compact_scale)
         geo = self._compute_target_geometry(target_mode)
         x1, y1, w1, h1 = geo["x1"], geo["y1"], geo["w1"], geo["h1"]
-
-        if target_mode == "expanded":
-            self._expand_anchor = {
-                "right": geo["anchor_right"],
-                "bottom": geo["anchor_bottom"],
-            }
-        else:
-            self._expand_anchor = None
-
-        # Persist new mode AND new coordinates immediately so restarting never clips off-screen
-        self.config.update(mode=target_mode)
-        self._persist_current_geometry(override_rect=(x1, y1, w1, h1), override_mode=target_mode)
 
         def _apply_once():
             if self._form is None or self._form.IsDisposed:
                 return
-            self._suppress_geo_save = True
+            self._placing_window = True
             try:
                 self._clear_size_bounds()
                 wg.set_window_bounds(self._hwnd, x1, y1, w1, h1)
+                self.mode = target_mode
                 self._apply_size_bounds(target_mode)
             finally:
-                self._suppress_geo_save = False
+                self._placing_window = False
 
         self._invoke_ui(_apply_once, async_call=False)
+        self._refresh_wallpaper()
         if self.tray:
             self.tray.update_menu()
 
@@ -678,11 +626,11 @@ class WidgetController:
             "target_lw": geo["target_lw"],
             "target_lh": geo["target_lh"],
             "state": self.get_ui_state(),
-            "wallpaper": self._get_wallpaper_alignment(x1, y1),
+            "wallpaper": self._get_wallpaper_alignment(),
         }
 
     def toggle_mode(self):
-        nxt = "compact" if self.config.get("mode") == "expanded" else "expanded"
+        nxt = "compact" if self.mode == "expanded" else "expanded"
         self._push_js(f"window.triggerSmoothMode && window.triggerSmoothMode('{nxt}')")
         return self.get_ui_state()
 
@@ -704,8 +652,9 @@ class WidgetController:
         return self.get_ui_state()
 
     def cycle_glass_theme(self):
-        # Toggle directly between visible dark and light glass (one click switches, next click switches back)
-        nxt = "light" if self._effective_dark() else "dark"
+        nxt = {"dark": "light", "light": "auto", "auto": "dark"}.get(
+            self.config.get("glass_theme", "dark"), "dark"
+        )
         return self.set_glass_theme(nxt)
 
     def set_language(self, lang: str):
@@ -726,7 +675,9 @@ class WidgetController:
 
     def toggle_autostart(self):
         target = not wg.get_autostart_enabled()
-        wg.set_autostart_enabled(target, os.path.abspath(__file__))
+        if not wg.set_autostart_enabled(target, os.path.abspath(__file__)):
+            error = "开机自启设置失败" if self.config.get("language") == "zh" else "Could not change autostart"
+            return {"ok": False, "error": error}
         self._push_state()
         if self.tray:
             self.tray.update_menu()
@@ -741,18 +692,14 @@ class WidgetController:
         return True
 
     def reset_geometry(self):
-        with self._geo_lock:
-            self._mode_gen += 1
-            if self._geo_timer is not None:
-                self._geo_timer.cancel()
-                self._geo_timer = None
-        self._expand_anchor = None
+        with self._drag_lock:
+            self._drag_ctx = None
         self.config.reset_geometry()
 
         def _reset_ui():
             self._clear_size_bounds()
             self._place_initial_window()
-            self._apply_size_bounds(self.config.get("mode", "compact"))
+            self._apply_size_bounds(self.mode)
 
         self._invoke_ui(_reset_ui, async_call=False)
         self._push_state()
@@ -764,7 +711,7 @@ class WidgetController:
                 self._is_refreshing = True
             self._push_state()
             try:
-                self.wp_meta = self.wp_cache.ensure_blurred()
+                self._refresh_wallpaper(force=True)
                 data = self.collector.collect(write_html=write_html)
                 self.latest_data = data
             except Exception as exc:
@@ -810,6 +757,7 @@ class WidgetController:
     def start_background_services(self):
         # Configure hidden window first (bottom lock + hide taskbar + exact placement + glass)
         self._setup_native_window_early()
+        self._refresh_wallpaper()
         self.tray = WidgetTray(self)
         self.tray.start()
         self._loaded_event.wait(timeout=8.0)
@@ -826,7 +774,6 @@ class WidgetController:
             self._cleaned_up = True
         self._stop_event.set()
         self._js_queue.put(None)
-        self._cancel_geo_timer()
         if self._bottom_hook is not None:
             hook = self._bottom_hook
             self._bottom_hook = None
@@ -887,14 +834,8 @@ class JsBridgeApi:
     def toggle_include_history(self):
         return self._c.toggle_include_history()
 
-    def set_glass_theme(self, theme):
-        return self._c.set_glass_theme(theme)
-
     def cycle_glass_theme(self):
         return self._c.cycle_glass_theme()
-
-    def set_language(self, lang):
-        return self._c.set_language(lang)
 
     def cycle_language(self):
         return self._c.cycle_language()
@@ -923,7 +864,7 @@ def main():
         controller = WidgetController(config)
         api = JsBridgeApi(controller)
 
-        mode = config.get("mode", "compact")
+        mode = controller.mode
         init_w, init_h = config.get_mode_size(mode)
         min_w, min_h = MIN_SIZES[mode]
 

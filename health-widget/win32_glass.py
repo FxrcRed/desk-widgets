@@ -1,5 +1,6 @@
 import ctypes
 import os
+import re
 import sys
 import winreg
 from ctypes import wintypes
@@ -40,7 +41,6 @@ SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_FRAMECHANGED = 0x0020
 SWP_SHOWWINDOW = 0x0040
-SWP_HIDEWINDOW = 0x0080
 
 SW_HIDE = 0
 SW_SHOWNOACTIVATE = 4
@@ -510,7 +510,15 @@ def get_autostart_enabled() -> bool:
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_READ) as key:
             val, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
-            return bool(val)
+            match = re.fullmatch(r'\s*(?:"([^"]+)"|(\S+))\s+(?:"([^"]+)"|(\S+))\s*', val)
+            if not match:
+                return False
+            exe, script = match[1] or match[2], match[3] or match[4]
+            expected = os.path.join(os.path.dirname(os.path.abspath(__file__)), "widget_app.py")
+            return (os.path.isabs(exe) and os.path.isfile(exe)
+                    and os.path.basename(exe).lower() in ("python.exe", "pythonw.exe")
+                    and os.path.isabs(script)
+                    and os.path.normcase(os.path.normpath(script)) == os.path.normcase(expected))
     except FileNotFoundError:
         return False
     except Exception:
@@ -561,3 +569,62 @@ class SingleInstanceLock:
         if self.handle:
             kernel32.CloseHandle(self.handle)
             self.handle = None
+
+
+def token_window_rect():
+    user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.FindWindowW.restype = wintypes.HWND
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    hwnd = user32.FindWindowW(None, "AI Token 液态玻璃小组件")
+    if hwnd and user32.IsWindowVisible(hwnd):
+        rect = get_window_rect(hwnd)
+        if rect[2] > 0 and rect[3] > 0:
+            return rect
+    return None
+
+
+def monitor_bounds(x, y):
+    monitor = user32.MonitorFromPoint(POINT(int(x), int(y)), 2)
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(info)
+    if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        r = info.rcMonitor
+        return r.left, r.top, r.right, r.bottom
+    return 0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+def compact_position(x, y, w, h, wa):
+    l, t, r, b = wa
+    if x >= r or y >= b or x + w <= l or y + h <= t:
+        return clamp_position_to_work_area(x, y, w, h, wa)
+    return x, y
+
+
+def compute_expanded_rect(compact_rect, exp_size, work_area, peer_rect=None, gap=14):
+    """All rectangles are xywh except work_area (LTRB). Use one coordinate system."""
+    x, y, w, h = compact_rect
+    l, t, r, b = work_area
+    ew, eh = min(exp_size[0], r-l), min(exp_size[1], b-t)
+    xs, ys = [x, x+w-ew], [y, y+h-eh]
+    if x + ew > r:
+        xs.reverse()
+    if y + eh > b:
+        ys.reverse()
+    nx, ny = xs[0], ys[0]
+    candidates = [(a, c) for a in xs for c in ys]
+    if peer_rect:
+        px, py, pw, ph = peer_rect
+        candidates.extend((a, c) for a in (px-gap-ew, px+pw+gap) for c in ys)
+        candidates.extend((a, c) for c in (py-gap-eh, py+ph+gap) for a in xs)
+
+    def score(point):
+        a, c = point
+        overlap = 0
+        if peer_rect:
+            overlap = (max(0, min(a+ew, px+pw)-max(a, px))
+                       * max(0, min(c+eh, py+ph)-max(c, py)))
+        return overlap, (a-nx)**2 + (c-ny)**2
+
+    best = min((clamp_position_to_work_area(a, c, ew, eh, work_area)
+                for a, c in candidates), key=score)
+    return *best, ew, eh

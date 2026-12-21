@@ -7,14 +7,13 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(APP_DIR, "widget_config.json")
 
 DEFAULT_CONFIG = {
-    "mode": "compact",          # "compact" | "expanded"
+    "mode": "compact",          # Startup only. Runtime mode belongs to WidgetController.
     "x": None,                  # logical saved pos; None => top-right corner
     "y": None,
     "compact_width": 252,
     "compact_height": 276,
     "expanded_width": 700,
     "expanded_height": 560,
-    "always_on_top": False,     # Desktop-only mode
     "include_history": False,   # False => active 3 tools only, True => include Claude archive
     "glass_theme": "dark",      # "dark" | "light" | "auto"
     "language": "en",           # "en" | "zh"
@@ -53,13 +52,11 @@ class ConfigStore:
             self._sanitize_locked()
 
     def _sanitize_locked(self):
-        if self.data.get("mode") not in ("compact", "expanded"):
-            self.data["mode"] = "compact"
+        self.data["mode"] = "compact"
         if self.data.get("glass_theme") not in ("dark", "light", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
             self.data["language"] = "en"
-        self.data["always_on_top"] = False
         for coord_k in ("x", "y"):
             val = self.data.get(coord_k)
             if val is None:

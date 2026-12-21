@@ -14,7 +14,6 @@
 
   let hostState = {
     mode: "compact",
-    always_on_top: false,
     include_history: false,
     glass_theme: "dark",
     effective_theme: "dark",
@@ -538,7 +537,7 @@
     const setTitle = (id, zh, en) => { const el = document.getElementById(id); if (el) el.title = tr(zh, en); };
     setTitle("btn-history", "切换是否包含历史 Claude 数据", "Toggle Claude historical archive");
     setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
-    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch glass theme");
+    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch Dark / Light / System");
     setTitle("btn-refresh", "立即刷新 (F5)", "Refresh now (F5)");
     setTitle("btn-mode", "展开 / 收起", "Expand / collapse");
     setTitle("btn-close", "退出小组件", "Quit widget");

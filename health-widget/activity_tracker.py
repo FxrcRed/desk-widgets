@@ -66,8 +66,8 @@ class ActivityTracker:
         self._override_grace_sec = _env_int("HEALTH_GLASS_GRACE_SEC")
 
         self.phase = "working"      # "working" | "snoozed" | "reminding" | "resting" | "break_done" | "paused"
+        self.reset_seq = 0
         self.active_sec = 0.0
-        self.rest_mode = "manual"   # manual stand-up break
         self.rest_started_wall = 0.0
         self.rest_elapsed_sec = 0.0
         self.snooze_until_wall = 0.0
@@ -110,8 +110,8 @@ class ActivityTracker:
                 "enabled": enabled,
                 "language": lang,
                 "phase": self.phase,
+                "reset_seq": self.reset_seq,
                 "preview_active": self.preview_active,
-                "rest_mode": self.rest_mode,
                 "active_sec": int(self.active_sec),
                 "work_sec": int(work_sec),
                 "work_minutes": max(1, int(round(work_sec / 60.0))),
@@ -211,12 +211,16 @@ class ActivityTracker:
                 self.is_idle_paused = False
 
             if enabled:
+                if self.phase == "snoozed" and (slept_long or away_sec >= break_sec):
+                    self.snooze_until_wall = 0.0
+                    self.phase = "working"
                 if self.phase == "working":
                     if slept_long or away_sec >= break_sec:
                         self.is_idle_paused = True
                         if self.active_sec > 0:
                             if self.active_sec >= work_sec * 0.5:
                                 completed_break = True
+                            self.reset_seq += 1
                             self.active_sec = 0.0
                             self.auto_reset_note = "已自动识别离座/休眠休息，重新计时"
                             self.auto_reset_until = now_mono + 12.0
@@ -262,12 +266,12 @@ class ActivityTracker:
             cur_popup = self._effective_popup_locked()
             popup_changed = cur_popup != prev_popup
 
+        self._emit_changes(popup_changed, cur_popup)
         if completed_break and self._on_break_completed:
             try:
                 self._on_break_completed()
             except Exception:
                 pass
-        self._emit_changes(popup_changed, cur_popup)
 
     # ---- User Controls ----
     def preview_reminder(self):
@@ -296,7 +300,7 @@ class ActivityTracker:
         """Enter manual stand-up break countdown immediately."""
         with self._lock:
             _, _, _, _, enabled = self._limits()
-            if not enabled:
+            if not enabled or self.phase == "resting":
                 return_early = True
                 popup_changed = False
                 cur_popup = False
@@ -305,7 +309,6 @@ class ActivityTracker:
                 prev_popup = self._effective_popup_locked()
                 self.preview_active = False
                 self.phase = "resting"
-                self.rest_mode = "manual"
                 self.rest_started_wall = time.time()
                 self.rest_elapsed_sec = 0.0
                 self.snooze_until_wall = 0.0
@@ -327,58 +330,33 @@ class ActivityTracker:
                 delay = int(minutes) * 60 if minutes is not None else snooze_sec
                 self.preview_active = False
                 self.phase = "snoozed"
-                self.snooze_until_wall = time.time() + max(60, delay)
+                self.snooze_until_wall = time.time() + max(1, delay)
                 self.rest_elapsed_sec = 0.0
                 self.popup_visible = False
             cur_popup = self._effective_popup_locked()
             popup_changed = cur_popup != prev_popup
         self._emit_changes(popup_changed, cur_popup)
+        return self.snapshot()
+
+    def _reset(self, clear_note):
+        with self._lock:
+            self.reset_seq += 1
+            visible = self._effective_popup_locked()
+            self.preview_active = self.popup_visible = False
+            self.phase = "working" if self._limits()[-1] else "paused"
+            self.active_sec = self.rest_elapsed_sec = self.snooze_until_wall = 0.0
+            self.lock_started_wall = None
+            self.is_idle_paused = False
+            if clear_note:
+                self.auto_reset_note = ""
+                self.auto_reset_until = 0.0
+            self._last_mono = time.monotonic()
+            self._last_wall = time.time()
+        self._emit_changes(visible, False)
         return self.snapshot()
 
     def start_next_session(self):
-        """User returned from break and explicitly starts the next work timer cycle."""
-        with self._lock:
-            prev_popup = self._effective_popup_locked()
-            if self.preview_active and not self.popup_visible:
-                self.preview_active = False
-            else:
-                _, _, _, _, enabled = self._limits()
-                self.preview_active = False
-                self.phase = "working" if enabled else "paused"
-                self.active_sec = 0.0
-                self.rest_elapsed_sec = 0.0
-                self.snooze_until_wall = 0.0
-                self.lock_started_wall = None
-                self.is_idle_paused = False
-                self.popup_visible = False
-                self.auto_reset_note = ""
-                self.auto_reset_until = 0.0
-                self._last_mono = time.monotonic()
-                self._last_wall = time.time()
-            cur_popup = self._effective_popup_locked()
-            popup_changed = cur_popup != prev_popup
-        self._emit_changes(popup_changed, cur_popup)
-        return self.snapshot()
+        return self._reset(clear_note=True)
 
     def skip_or_reset(self):
-        """If in pure preview mode, dismiss preview without affecting timer; else reset work timer."""
-        with self._lock:
-            prev_popup = self._effective_popup_locked()
-            if self.preview_active and not self.popup_visible:
-                self.preview_active = False
-            else:
-                _, _, _, _, enabled = self._limits()
-                self.preview_active = False
-                self.phase = "working" if enabled else "paused"
-                self.active_sec = 0.0
-                self.rest_elapsed_sec = 0.0
-                self.snooze_until_wall = 0.0
-                self.lock_started_wall = None
-                self.is_idle_paused = False
-                self.popup_visible = False
-                self._last_mono = time.monotonic()
-                self._last_wall = time.time()
-            cur_popup = self._effective_popup_locked()
-            popup_changed = cur_popup != prev_popup
-        self._emit_changes(popup_changed, cur_popup)
-        return self.snapshot()
+        return self._reset(clear_note=False)

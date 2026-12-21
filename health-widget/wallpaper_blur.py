@@ -89,7 +89,7 @@ def get_current_wallpaper_source():
     return None, str(style), str(tile)
 
 
-def _fit_wallpaper(img: Image.Image, target_w: int, target_h: int, screen_w: int, screen_h: int, style: str, tile: str) -> Image.Image:
+def _fit_wallpaper(img: Image.Image, target_w: int, target_h: int, screen_w: int, style: str, tile: str) -> Image.Image:
     iw, ih = img.size
     if iw <= 0 or ih <= 0:
         return Image.new("RGB", (target_w, target_h), (28, 32, 42))
@@ -159,7 +159,7 @@ class WallpaperBlurCache:
                 work_h = max(1, int(round(sh * (work_w / sw))))
                 with Image.open(src_path) as raw:
                     rgb = ImageOps.exif_transpose(raw).convert("RGB")
-                    fitted = _fit_wallpaper(rgb, work_w, work_h, sw, sh, style, tile)
+                    fitted = _fit_wallpaper(rgb, work_w, work_h, sw, style, tile)
                 blurred = fitted.filter(ImageFilter.GaussianBlur(radius=18))
                 blurred = ImageEnhance.Color(blurred).enhance(1.24)
 

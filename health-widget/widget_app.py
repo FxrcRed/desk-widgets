@@ -2,15 +2,15 @@ import ctypes
 import json
 import os
 from pathlib import Path
-import queue
 import threading
 import time
 
 import webview
 
 from activity_tracker import ActivityTracker
-from config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES
-from health_store import HealthDataStore
+from config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES, token_compact_rect
+from health_store import HealthDataStore, frontend_data
+from sound_engine import SoundEngine
 from tray import WidgetTray
 from wallpaper_blur import WallpaperBlurCache
 import win32_glass as wg
@@ -123,14 +123,28 @@ class _CoalescingJsWorker:
                     pass
 
 
+def reminder_rect(wa, scale):
+    l, t, r, _ = wa
+    pw, ph = round(REMINDER_LOGICAL_W * scale), round(REMINDER_LOGICAL_H * scale)
+    return l + (r-l-pw)//2, t + round(16*scale), pw, ph
+
+
 class WidgetController:
     def __init__(self, config: ConfigStore):
         self.config = config
-        if self.config.get("always_on_top"):
-            self.config.update(always_on_top=False)
-
-        # Privacy mask is strictly session-only: always starts locked (True) on every launch
-        self._privacy_lock = threading.Lock()
+        self.mode = "compact"
+        self._compact_rect = None
+        self._popup_rect = None
+        self._data_lock = threading.RLock()
+        self._data_seq = 0
+        self._write_seq = 0
+        self._audio_lock = threading.RLock()
+        self.sound = SoundEngine()
+        self._audio_phase = "working"
+        self._audio_reset_seq = 0
+        self._preview_timer = None
+        self._bgm_preview = False
+        self._bgm_playing = False
         self._privacy_mask = True
         self._state_seq = 0
 
@@ -165,7 +179,6 @@ class WidgetController:
         self._nav_handlers = []
         self._cleanup_lock = threading.Lock()
         self._cleaned_up = False
-        self._expand_anchor = None
 
         self._drag_lock = threading.Lock()
         self._drag_ctx = None
@@ -238,26 +251,27 @@ class WidgetController:
         return wg.is_windows_dark_mode()
 
     def _get_privacy_mask(self) -> bool:
-        with self._privacy_lock:
-            if self.config.get("mode", "compact") != "expanded":
+        with self._data_lock:
+            if self.mode != "expanded":
                 self._privacy_mask = True
                 return True
             return bool(self._privacy_mask)
 
     def _get_wallpaper_alignment(self, override_px=None, override_py=None):
         scale = self._get_scale()
-        sw = self.wp_meta.get("screen_w", 1920)
-        sh = self.wp_meta.get("screen_h", 1080)
-        if override_px is not None and override_py is not None:
-            lx = round(override_px / scale, 2)
-            ly = round(override_py / scale, 2)
-        elif self._hwnd:
-            px, py, _, _ = wg.get_window_rect(self._hwnd)
-            lx = round(px / scale, 2)
-            ly = round(py / scale, 2)
+        if self._hwnd:
+            px, py, pw, ph = wg.get_window_rect(self._hwnd)
         else:
-            lx = float(self.config.get("x") or 0)
-            ly = float(self.config.get("y") or 0)
+            px = (self.config.get("x") or 0) * scale
+            py = (self.config.get("y") or 0) * scale
+            pw, ph = (round(v * scale) for v in self.config.get_mode_size(self.mode))
+        if override_px is not None and override_py is not None:
+            px, py = override_px, override_py
+        l, t, r, b = wg.monitor_bounds(px + pw // 2, py + ph // 2)
+        # CSS scales the complete blurred image to this monitor's physical extent.
+        sw, sh = max(pw, r-l), max(ph, b-t)
+        lx = round(max(0, min(px-l, sw-pw)) / scale, 2)
+        ly = round(max(0, min(py-t, sh-ph)) / scale, 2)
         return {
             "ok": bool(self.wp_meta.get("ok")),
             "version": self.wp_meta.get("version", 0),
@@ -398,7 +412,7 @@ class WidgetController:
                 self._push_reminder_state()
 
             form.update_title_bar_theme = on_sys_theme_change
-            self._apply_size_bounds(self.config.get("mode", "compact"))
+            self._apply_size_bounds(self.mode)
             self._place_initial_window()
             self._apply_initial_glass()
             wg.pin_to_desktop_bottom(self._hwnd)
@@ -490,12 +504,15 @@ class WidgetController:
         if not self._hwnd:
             return
         scale = self._get_scale()
-        mode = self.config.get("mode", "compact")
-        w, h = self.config.get_mode_size(mode)
+        w, h = self.config.get_mode_size("compact")
         pw, ph = int(round(w * scale)), int(round(h * scale))
 
         saved_x = self.config.get("x")
         saved_y = self.config.get("y")
+        if saved_x is None or saved_y is None:
+            peer = token_compact_rect()
+            if peer:
+                saved_x, saved_y = peer[0], peer[1] + peer[3] + 14
         if saved_x is None or saved_y is None:
             wa = wg.get_monitor_work_area_for_window(self._hwnd)
             wa_l, wa_t, wa_r, wa_b = wa
@@ -506,7 +523,10 @@ class WidgetController:
             px = int(round(saved_x * scale))
             py = int(round(saved_y * scale))
             wa = wg.get_monitor_work_area_for_point(px + pw // 2, py + ph // 2)
-        px, py = wg.clamp_position_to_work_area(px, py, pw, ph, wa)
+        px, py = wg.compact_position(px, py, pw, ph, wa)
+        self._compact_rect = (px, py, pw, ph)
+        if self.mode == "expanded":
+            px, py, pw, ph = self._expanded_rect(self._compact_rect, wa, scale)
 
         self._suppress_geo_save = True
         try:
@@ -543,23 +563,16 @@ class WidgetController:
         ly = int(round(py / scale))
         lw = int(round(pw / scale))
         lh = int(round(ph / scale))
-        mode = override_mode or self.config.get("mode", "compact")
-        self.config.update(
-            x=lx,
-            y=ly,
-            **{f"{mode}_width": lw, f"{mode}_height": lh},
-        )
-
-    def _infer_anchor_from_rect(self, x: int, y: int, w: int, h: int, wa):
-        ml, mt, mr, mb = wa
-        dist_left = abs(x - ml)
-        dist_right = abs(mr - (x + w))
-        dist_top = abs(y - mt)
-        dist_bottom = abs(mb - (y + h))
-        return {
-            "right": dist_right <= dist_left,
-            "bottom": dist_bottom < dist_top,
-        }
+        mode = override_mode or self.mode
+        with self._geo_lock:
+            if expected_gen is not None and expected_gen != self._mode_gen:
+                return
+            changes = {f"{mode}_width": lw, f"{mode}_height": lh}
+            if mode == "compact" and override_rect is not None:
+                changes.update(x=lx, y=ly)
+                self._compact_rect = override_rect
+            if any(self.config.get(k) != v for k, v in changes.items()):
+                self.config.update(**changes)
 
     # ---- Smooth Pointer-Capture Move & 8-Direction Resize ----
     def begin_pointer_op(self, edge: str, seq=None):
@@ -571,7 +584,7 @@ class WidgetController:
         if ww <= 0 or wh <= 0:
             return False
         scale = self._get_scale()
-        mode = self.config.get("mode", "compact")
+        mode = self.mode
         min_w, min_h = MIN_SIZES[mode]
         max_w, max_h = MAX_SIZES[mode]
         wa = wg.get_monitor_work_area_for_window(self._hwnd)
@@ -655,21 +668,21 @@ class WidgetController:
                 self._invoke_ui(lambda: wg.set_window_bounds(self._hwnd, cx, cy, w, h), async_call=False)
                 x, y = cx, cy
             rect = (x, y, w, h)
-            if ctx.get("mode") == "expanded":
-                self._expand_anchor = self._infer_anchor_from_rect(*rect, wa)
-            self._persist_current_geometry(override_rect=rect)
+            if ctx["mode"] == "compact" or ctx["edge"] != "move":
+                self._persist_current_geometry(override_rect=rect, override_mode=ctx["mode"])
             self._push_wallpaper_alignment(x, y)
             return True
         return False
 
     # ---- State & Data Push ----
     def get_ui_state(self):
-        with self._privacy_lock:
+        with self._data_lock:
             self._state_seq += 1
             seq = self._state_seq
         snap = self.config.snapshot()
         snap["state_seq"] = seq
-        snap["always_on_top"] = False
+        snap["mode"] = self.mode
+        snap["bgm_preview"] = self._bgm_preview
         snap["privacy_mask"] = self._get_privacy_mask()
         snap["effective_theme"] = "dark" if self._effective_dark() else "light"
         snap["autostart"] = self.is_autostart_enabled()
@@ -681,24 +694,32 @@ class WidgetController:
         payload = json.dumps(self.get_ui_state(), ensure_ascii=False)
         self._push_main_js(f"window.onHostState && window.onHostState({payload})", coalesce_key="state")
 
-    def _push_data(self):
-        if self.latest_data is None:
-            return
-        payload = json.dumps(self.latest_data, ensure_ascii=False)
-        self._push_main_js(f"window.onHealthData && window.onHealthData({payload})", coalesce_key="data")
+    def _public_data(self):
+        with self._data_lock:
+            if self.latest_data is None:
+                self.latest_data = self.store.load()
+                self._data_seq += 1
+            return dict(frontend_data(self.latest_data, self._get_privacy_mask()),
+                        data_seq=self._data_seq)
+
+    def _push_data(self, sync_privacy=False):
+        with self._data_lock:
+            self._data_seq += 1
+            data = self._public_data()
+            payload = json.dumps(data, ensure_ascii=False)
+            script = f"window.onHealthData && window.onHealthData({payload})"
+            if sync_privacy:
+                state = json.dumps(self.get_ui_state(), ensure_ascii=False)
+                script = f"window.onHostState?.({state});" + script
+            self._push_main_js(script, coalesce_key="data")
+            return data
 
     def _get_reminder_wallpaper_alignment(self):
         scale = self._get_scale(self._rem_hwnd) if self._rem_hwnd else self._get_scale()
         sw = self.wp_meta.get("screen_w", 1920)
         sh = self.wp_meta.get("screen_h", 1080)
-        if self._rem_hwnd:
-            px, py, _, _ = wg.get_window_rect(self._rem_hwnd)
-            lx = round(px / scale, 2)
-            ly = round(py / scale, 2)
-        else:
-            wa_l, wa_t, wa_r, wa_b = wg.get_primary_work_area()
-            lx = round((wa_r / scale) - REMINDER_LOGICAL_W - 20, 2)
-            ly = round((wa_t / scale) + 20, 2)
+        px, py, _, _ = self._popup_rect or reminder_rect(wg.get_primary_work_area(), scale)
+        lx, ly = round(px / scale, 2), round(py / scale, 2)
         return {
             "ok": bool(self.wp_meta.get("ok")),
             "version": self.wp_meta.get("version", 0),
@@ -715,13 +736,85 @@ class WidgetController:
         t["wallpaper"] = self._get_reminder_wallpaper_alignment()
         payload = json.dumps(t, ensure_ascii=False)
         self._push_main_js(f"window.onTrackerUpdate && window.onTrackerUpdate({payload})", coalesce_key="tracker")
-        if self._rem_hwnd and (self._reminder_should_show or t.get("popup_visible")):
+        if self._rem_hwnd and self._popup_rect and self._reminder_should_show:
             self._push_rem_js(f"window.onReminderUpdate && window.onReminderUpdate({payload})", coalesce_key="reminder")
 
     def _on_tracker_tick(self, snap):
+        with self._audio_lock:
+            if snap["phase"] != self.tracker.phase or snap["reset_seq"] != self.tracker.reset_seq:
+                return
+            phase = snap["phase"]
+            changed = phase != self._audio_phase
+            reset = snap["reset_seq"] != self._audio_reset_seq
+            previous = self._audio_phase
+            self._audio_phase = phase
+            self._audio_reset_seq = snap["reset_seq"]
+            ended_preview = self._bgm_preview and (changed or reset)
+            if ended_preview:
+                self._cancel_preview_locked()
+            self._sync_bgm_locked()
+            if changed and self.config.get("sound_enabled"):
+                cue = {"reminding": "stand_up", "break_done": "break_done"}.get(phase)
+                if phase == "working" and previous == "break_done":
+                    cue = "resume_work"
+                if cue:
+                    self.sound.chime(cue)
+        if ended_preview:
+            self._push_state()
+        if changed and self.tray:
+            self.tray.update_menu()
         self._push_reminder_state(snap)
 
+    def _sync_bgm_locked(self):
+        wanted = self._bgm_preview or (self.tracker.phase == "resting"
+                                      and self.config.get("reminder_enabled")
+                                      and self.config.get("bgm_enabled"))
+        if wanted != self._bgm_playing:
+            self.sound.set_bgm(wanted)
+            self._bgm_playing = wanted
+
+    def _cancel_preview_locked(self):
+        if self._preview_timer:
+            self._preview_timer.cancel()
+            self._preview_timer = None
+        self._bgm_preview = False
+
+    def stop_preview(self):
+        with self._audio_lock:
+            if not self._bgm_preview:
+                return
+            self._cancel_preview_locked()
+            self._sync_bgm_locked()
+        self._push_state()
+
+    def preview_bgm(self):
+        with self._audio_lock:
+            if self._bgm_preview:
+                self._cancel_preview_locked()
+            elif self.tracker.phase != "resting" and self.mode == "expanded":
+                self._bgm_preview = True
+                self._preview_timer = threading.Timer(24, self.stop_preview)
+                self._preview_timer.daemon = True
+                self._preview_timer.start()
+            self._sync_bgm_locked()
+        self._push_state()
+        return self.get_ui_state()
+
+    def toggle_audio(self, key):
+        if key not in ("sound_enabled", "bgm_enabled"):
+            raise ValueError("无效音频选项")
+        with self._audio_lock:
+            self.config.update(**{key: not self.config.get(key)})
+            if key == "bgm_enabled":
+                self._cancel_preview_locked()
+                self._sync_bgm_locked()
+        self._push_state()
+        if self.tray:
+            self.tray.update_menu()
+        return self.get_ui_state()
+
     def _on_popup_visibility(self, visible: bool):
+        self._popup_rect = None
         self._reminder_should_show = bool(visible)
         if not self._rem_hwnd or self._rem_form is None:
             return
@@ -731,18 +824,15 @@ class WidgetController:
                 return
             if self._reminder_should_show:
                 scale = self._get_scale(self._rem_hwnd)
-                pw = int(round(REMINDER_LOGICAL_W * scale))
-                ph = int(round(REMINDER_LOGICAL_H * scale))
-                wa_l, wa_t, wa_r, wa_b = wg.get_primary_work_area()
-                margin = int(round(20 * scale))
-                px = wa_r - pw - margin
-                py = wa_t + margin
+                px, py, pw, ph = reminder_rect(wg.get_primary_work_area(), scale)
                 wg.configure_topmost_noactivate_popup(self._rem_hwnd)
                 try:
                     self._rem_form.Visible = True
                 except Exception:
                     pass
                 wg.show_topmost_noactivate(self._rem_hwnd, px, py, pw, ph)
+                self._popup_rect = px, py, pw, ph
+                self._push_reminder_state()
             else:
                 wg.hide_window(self._rem_hwnd)
                 try:
@@ -751,38 +841,37 @@ class WidgetController:
                     pass
 
         self._invoke_ui(_toggle_ui, form=self._rem_form, async_call=True)
-        self._push_reminder_state()
 
     def _on_break_completed(self):
         self.store.record_stand_break()
-        self.refresh_async(force_wallpaper=False)
+        self._push_reminder_state()
 
     # ---- Mode Origin Prediction & Atomic Window Resize ----
+    def _expanded_rect(self, compact, wa, scale):
+        peer = wg.token_window_rect()
+        if peer is None:
+            fallback = token_compact_rect()
+            if fallback:
+                peer = tuple(round(v * scale) for v in fallback)
+        size = tuple(round(v * scale) for v in self.config.get_mode_size("expanded"))
+        return wg.compute_expanded_rect(compact, size, wa, peer, round(14 * scale))
+
     def _compute_target_geometry(self, target_mode: str):
         x0, y0, w0, h0 = wg.get_window_rect(self._hwnd)
         scale = self._get_scale()
-        target_w, target_h = self.config.get_mode_size(target_mode)
-        w1, h1 = int(round(target_w * scale)), int(round(target_h * scale))
-        wa = wg.get_monitor_work_area_for_window(self._hwnd)
-        ml, mt, mr, mb = wa
-        pad = int(round(12 * scale))
-
-        w1 = min(w1, max(200, (mr - ml) - pad * 2))
-        h1 = min(h1, max(200, (mb - mt) - pad * 2))
-
         if target_mode == "expanded":
-            anchor_right = (x0 + w1) > (mr - pad)
-            anchor_bottom = (y0 + h1) > (mb - pad)
+            wa = wg.get_monitor_work_area_for_window(self._hwnd)
+            x1, y1, w1, h1 = self._expanded_rect((x0, y0, w0, h0), wa, scale)
         else:
-            anc = self._expand_anchor or self._infer_anchor_from_rect(x0, y0, w0, h0, wa)
-            anchor_right = bool(anc.get("right"))
-            anchor_bottom = bool(anc.get("bottom"))
-
-        x1 = ((x0 + w0) - w1) if anchor_right else x0
-        y1 = ((y0 + h0) - h1) if anchor_bottom else y0
-        x1 = max(ml + pad, min(x1, mr - pad - w1))
-        y1 = max(mt + pad, min(y1, mb - pad - h1))
-
+            if self._compact_rect:
+                x1, y1, w1, h1 = self._compact_rect
+            else:
+                w1, h1 = (round(v * scale) for v in self.config.get_mode_size("compact"))
+                x1, y1 = (round((self.config.get(k) or 0) * scale) for k in ("x", "y"))
+            wa = wg.get_monitor_work_area_for_point(x1 + w1 // 2, y1 + h1 // 2)
+            x1, y1 = wg.compact_position(x1, y1, w1, h1, wa)
+        anchor_right = abs(x1+w1-x0-w0) < abs(x1-x0)
+        anchor_bottom = abs(y1+h1-y0-h0) < abs(y1-y0)
         ox = "right" if anchor_right else "left"
         oy = "bottom" if anchor_bottom else "top"
         return {
@@ -792,8 +881,6 @@ class WidgetController:
             "h1": int(h1),
             "target_lw": int(round(w1 / scale)),
             "target_lh": int(round(h1 / scale)),
-            "anchor_right": anchor_right,
-            "anchor_bottom": anchor_bottom,
             "origin": f"{ox} {oy}",
         }
 
@@ -811,7 +898,7 @@ class WidgetController:
                 self._geo_timer.cancel()
                 self._geo_timer = None
 
-        cur_mode = self.config.get("mode", "compact")
+        cur_mode = self.mode
         if target_mode == cur_mode:
             x, y, w, h = wg.get_window_rect(self._hwnd)
             scale = self._get_scale()
@@ -823,23 +910,16 @@ class WidgetController:
                 "wallpaper": self._get_wallpaper_alignment(x, y),
             }
 
-        self._persist_current_geometry(override_mode=cur_mode)
         geo = self._compute_target_geometry(target_mode)
         x1, y1, w1, h1 = geo["x1"], geo["y1"], geo["w1"], geo["h1"]
 
-        if target_mode == "expanded":
-            self._expand_anchor = {
-                "right": geo["anchor_right"],
-                "bottom": geo["anchor_bottom"],
-            }
-        else:
-            self._expand_anchor = None
-            # Always re-lock privacy mask when returning to desktop compact mode
-            with self._privacy_lock:
+        with self._data_lock:
+            self.mode = target_mode
+            if target_mode == "compact":
                 self._privacy_mask = True
-
-        self.config.update(mode=target_mode)
-        self._persist_current_geometry(override_rect=(x1, y1, w1, h1), override_mode=target_mode)
+                self._push_data()
+        if target_mode == "compact":
+            self.stop_preview()
 
         def _apply_once():
             if self._form is None or self._form.IsDisposed:
@@ -865,7 +945,7 @@ class WidgetController:
         }
 
     def toggle_mode(self):
-        nxt = "compact" if self.config.get("mode") == "expanded" else "expanded"
+        nxt = "compact" if self.mode == "expanded" else "expanded"
         self._push_main_js(f"window.triggerSmoothMode && window.triggerSmoothMode('{nxt}')")
         return self.get_ui_state()
 
@@ -880,7 +960,7 @@ class WidgetController:
         return self.get_ui_state()
 
     def cycle_glass_theme(self):
-        nxt = "light" if self._effective_dark() else "dark"
+        nxt = {"dark": "light", "light": "auto", "auto": "dark"}[self.config.get("glass_theme")]
         return self.set_glass_theme(nxt)
 
     def set_language(self, lang: str):
@@ -899,12 +979,13 @@ class WidgetController:
 
     def toggle_privacy_mask(self, value=None):
         """Compact mode strictly enforces privacy mask; unlocking is only allowed in expanded mode."""
-        with self._privacy_lock:
-            if self.config.get("mode", "compact") != "expanded":
+        with self._data_lock:
+            if self.mode != "expanded":
                 self._privacy_mask = True
             else:
                 self._privacy_mask = (not self._privacy_mask) if value is None else bool(value)
-        self._push_state()
+            self._push_state()
+            self._push_data(sync_privacy=True)
         if self.tray:
             self.tray.update_menu()
         return self.get_ui_state()
@@ -912,6 +993,9 @@ class WidgetController:
     def toggle_reminder_enabled(self, value=None):
         nxt = (not self.config.get("reminder_enabled", True)) if value is None else bool(value)
         self.config.update(reminder_enabled=nxt)
+        if not nxt:
+            self.stop_preview()
+        self.tracker.tick()
         self._push_state()
         self._push_reminder_state()
         if self.tray:
@@ -935,7 +1019,10 @@ class WidgetController:
 
     def toggle_autostart(self):
         target = not wg.get_autostart_enabled()
-        wg.set_autostart_enabled(target, os.path.abspath(__file__))
+        if not wg.set_autostart_enabled(target, os.path.abspath(__file__)):
+            error = "开机自启设置失败" if self.config.get("language") == "zh" else "Could not change autostart"
+            self._push_main_js(f"window.onHostError?.({json.dumps(error)})")
+            return {"ok": False, "error": error}
         self._push_state()
         if self.tray:
             self.tray.update_menu()
@@ -964,13 +1051,12 @@ class WidgetController:
             if self._geo_timer is not None:
                 self._geo_timer.cancel()
                 self._geo_timer = None
-        self._expand_anchor = None
         self.config.reset_geometry()
 
         def _reset_ui():
             self._clear_size_bounds()
             self._place_initial_window()
-            self._apply_size_bounds(self.config.get("mode", "compact"))
+            self._apply_size_bounds(self.mode)
 
         self._invoke_ui(_reset_ui, async_call=False)
         self._push_state()
@@ -985,17 +1071,23 @@ class WidgetController:
             try:
                 if force_wallpaper:
                     self.wp_meta = self.wp_cache.ensure_blurred()
+                    self._push_wallpaper_alignment()
+                    self._push_reminder_state()
+                with self._data_lock:
+                    generation = self._write_seq
                 data = self.store.load()
-                self.latest_data = data
-                self._last_today_iso = data.get("today_iso", "")
+                with self._data_lock:
+                    if generation == self._write_seq:
+                        self.latest_data = data
+                        self._last_today_iso = data.get("today_iso", "")
+                        self._push_data()
             except Exception as exc:
                 _log_error(f"refresh_sync error: {exc}")
             finally:
                 with self._refresh_flag_lock:
                     self._is_refreshing = False
-            self._push_data()
             self._push_state()
-            return self.latest_data
+            return self._public_data()
 
     def refresh_async(self, force_wallpaper=True):
         with self._refresh_flag_lock:
@@ -1014,27 +1106,42 @@ class WidgetController:
         threading.Thread(target=_run, daemon=True, name="RefreshThread").start()
         return True
 
+    def _publish_write(self, data):
+        # Called with _data_lock held. Only a committed write invalidates an in-flight load.
+        self._write_seq += 1
+        self.latest_data = data
+        return {"ok": True, "data": self._push_data()}
+
+    def _editable_version(self, section, row, expected):
+        if not self._get_privacy_mask():
+            return expected
+        current = self.store.load()
+        entry = next((item for item in current[section] if item["row"] == row), None)
+        if not current["ok"] or not entry:
+            raise ValueError("找不到该行，请刷新后重试")
+        if entry.get("any_sensitive") or entry.get("sensitive"):
+            raise ValueError("该行包含隐私信息，请先在展开模式解锁")
+        return expected or current["file_version"]
+
     def toggle_day_done(self, row: int, done=None, expected_version=None, expected_date_key=None):
         try:
-            data = self.store.toggle_day_done(
-                int(row), done=done, expected_version=expected_version, expected_date_key=expected_date_key
-            )
-            self.latest_data = data
-            self._push_data()
-            return {"ok": True, "data": data}
+            with self._data_lock:
+                data = self.store.toggle_day_done(
+                    int(row), done=done, expected_version=expected_version, expected_date_key=expected_date_key
+                )
+                return self._publish_write(data)
         except Exception as exc:
             _log_error(f"toggle_day_done error: {exc}")
             return {"ok": False, "error": str(exc)}
 
     def step_pelvic_count(self, row: int, iso_date: str, delta: int = 1, expected_version=None, expected_date_key=None):
         try:
-            data = self.store.step_pelvic_count(
-                int(row), str(iso_date), int(delta),
-                expected_version=expected_version, expected_date_key=expected_date_key
-            )
-            self.latest_data = data
-            self._push_data()
-            return {"ok": True, "data": data}
+            with self._data_lock:
+                data = self.store.step_pelvic_count(
+                    int(row), str(iso_date), int(delta),
+                    expected_version=expected_version, expected_date_key=expected_date_key
+                )
+                return self._publish_write(data)
         except Exception as exc:
             _log_error(f"step_pelvic_count error: {exc}")
             return {"ok": False, "error": str(exc)}
@@ -1044,13 +1151,13 @@ class WidgetController:
         expected_version=None, expected_date_key=None
     ):
         try:
-            data = self.store.update_schedule_row(
-                int(row), plan, duration, note, bool(done),
-                expected_version=expected_version, expected_date_key=expected_date_key
-            )
-            self.latest_data = data
-            self._push_data()
-            return {"ok": True, "data": data}
+            with self._data_lock:
+                expected_version = self._editable_version("schedule", int(row), expected_version)
+                data = self.store.update_schedule_row(
+                    int(row), plan, duration, note, bool(done),
+                    expected_version=expected_version, expected_date_key=expected_date_key
+                )
+                return self._publish_write(data)
         except Exception as exc:
             _log_error(f"update_schedule_row error: {exc}")
             return {"ok": False, "error": str(exc)}
@@ -1060,13 +1167,13 @@ class WidgetController:
         expected_version=None, expected_name=None
     ):
         try:
-            data = self.store.update_condition_row(
-                int(row), status, action,
-                expected_version=expected_version, expected_name=expected_name
-            )
-            self.latest_data = data
-            self._push_data()
-            return {"ok": True, "data": data}
+            with self._data_lock:
+                expected_version = self._editable_version("conditions", int(row), expected_version)
+                data = self.store.update_condition_row(
+                    int(row), status, action,
+                    expected_version=expected_version, expected_name=expected_name
+                )
+                return self._publish_write(data)
         except Exception as exc:
             _log_error(f"update_condition_row error: {exc}")
             return {"ok": False, "error": str(exc)}
@@ -1117,6 +1224,9 @@ class WidgetController:
             self._cleaned_up = True
         self._stop_event.set()
         self.tracker.stop()
+        with self._audio_lock:
+            self._cancel_preview_locked()
+            self.sound.close()
         self._main_js.wake()
         self._rem_js.wake()
         self._cancel_geo_timer()
@@ -1151,14 +1261,12 @@ class JsBridgeApi:
         self._c = controller
 
     def get_initial_payload(self):
-        if self._c.latest_data is None:
-            self._c.latest_data = self._c.store.load()
         t = self._c.tracker.snapshot()
         t["effective_theme"] = "dark" if self._c._effective_dark() else "light"
         t["today_breaks"] = self._c.store.get_today_stand_breaks()
         return {
             "state": self._c.get_ui_state(),
-            "data": self._c.latest_data,
+            "data": self._c._public_data(),
             "tracker": t,
         }
 
@@ -1183,8 +1291,17 @@ class JsBridgeApi:
     def cycle_glass_theme(self):
         return self._c.cycle_glass_theme()
 
-    def set_language(self, lang):
-        return self._c.set_language(lang)
+    def toggle_audio(self, key):
+        return self._c.toggle_audio(key)
+
+    def preview_sound(self):
+        self._c.sound.chime("stand_up")
+
+    def preview_bgm(self):
+        return self._c.preview_bgm()
+
+    def stop_preview(self):
+        self._c.stop_preview()
 
     def cycle_language(self):
         return self._c.cycle_language()
@@ -1206,9 +1323,6 @@ class JsBridgeApi:
 
     def start_next_session(self):
         return self._c.tracker.start_next_session()
-
-    def snooze_reminder(self, minutes=None):
-        return self._c.tracker.snooze(minutes=minutes)
 
     def reset_work_timer(self):
         return self._c.tracker.skip_or_reset()
@@ -1264,7 +1378,12 @@ class ReminderBridgeApi:
         t["wallpaper"] = self._c._get_reminder_wallpaper_alignment()
         return t
 
+    def dismiss_preview(self):
+        return self._c.tracker.dismiss_preview()
+
     def start_break(self):
+        if self._c.tracker.preview_active:
+            return self.dismiss_preview()
         return self._c.tracker.start_break_now()
 
     def start_next(self):
@@ -1274,6 +1393,8 @@ class ReminderBridgeApi:
         return self._c.tracker.snooze()
 
     def skip_break(self):
+        if self._c.tracker.preview_active:
+            return self.dismiss_preview()
         return self._c.tracker.skip_or_reset()
 
 
@@ -1288,7 +1409,7 @@ def main():
         api = JsBridgeApi(controller)
         rem_api = ReminderBridgeApi(controller)
 
-        mode = config.get("mode", "compact")
+        mode = controller.mode
         init_w, init_h = config.get_mode_size(mode)
         min_w, min_h = MIN_SIZES[mode]
 
