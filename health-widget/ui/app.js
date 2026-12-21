@@ -59,8 +59,39 @@
     if (clean.includes("快走")) return "Brisk Walk";
     if (clean.includes("慢跑")) return "Easy Run";
     if (clean.includes("门诊") || clean.includes("预约")) return "Appointment";
+    if (clean.includes("日常调整")) return "Routine Plan";
     if (clean.includes("休息")) return "Rest Day";
     return clean;
+  }
+  function localizeMaskedTitle(title) {
+    if (!isEn() || !title) return title || "";
+    if (title === "日常调整") return "Routine Adjustment";
+    if (title === "上午 医院门诊" || title === "上午 预约安排") return "AM Appointment";
+    if (title === "下午 医院门诊" || title === "下午 预约安排") return "PM Appointment";
+    if (title === "医院门诊" || title === "预约安排") return "Appointment";
+    if (title === "休息（身体恢复）" || title === "休息（恢复日）") return "Rest (Recovery)";
+    return title;
+  }
+  function localizeAlert(alert) {
+    if (!alert) return null;
+    if (!isEn()) return { label: alert.label, short: alert.short };
+    let label = alert.label || "";
+    let short = alert.short || "";
+    if (label.includes("手腕")) label = "Wrist Care";
+    else if (label.includes("肩颈")) label = "Neck & Shoulders";
+    else if (label.includes("腰")) label = "Lower Back Care";
+    else if (label.includes("膝")) label = "Knee Care";
+    if (short.includes("护手腕")) short = "Avoid heavy grip · protect wrist";
+    else if (short.includes("酸") || short.includes("紧") || short.includes("疼") || short.includes("不适")) {
+      short = "Go light · stretch & protect area";
+    }
+    return { label, short };
+  }
+  function localizeSection(sec) {
+    if (!isEn()) return sec;
+    if (sec === "一般") return "General";
+    if (sec === "私密记录" || sec === "与目标相关") return "Private Notes";
+    return sec;
   }
   let healthData = null;
   let lastDataSeq = 0;
@@ -635,7 +666,7 @@
     setTitle("btn-privacy", "展开态隐私遮罩开关（收起或重启自动重新遮罩）", "Toggle privacy mask (auto-relocks on collapse or restart)");
     setTitle("btn-open-excel", "用 Excel 打开原表", "Open Excel workbook");
     setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
-    setTitle("btn-theme", "切换深色 / 浅色 / 跟随系统", "Switch Dark / Light / System");
+    setTitle("btn-theme", "切换深色 / 浅色玻璃", "Switch Dark / Light Glass");
     setTitle("btn-refresh", "刷新表格与壁纸 (F5)", "Refresh workbook & wallpaper (F5)");
     setTitle("btn-mode", "展开 / 收起详细视图", "Expand / collapse view");
     setTitle("btn-close", "退出小组件", "Quit widget");
@@ -859,7 +890,7 @@
   }
 
   function shortCompactPlan(title) {
-    if (!title) return "未安排";
+    if (!title) return tr("未安排", "Unplanned");
     // Strip parenthetical subtitle in compact mode so hero stays clean and bold (full text in tooltip/expanded)
     const stripped = title.replace(/[（(][^）)]*[）)]/g, "").trim();
     return stripped || title;
@@ -989,7 +1020,7 @@
     const pCount = today ? today.pelvic_count : 0;
     const pTarget = today ? today.pelvic_target : 3;
     const pLbl = masked ? tr("日常放松", "Stretch") : tr("核心放松", "Core Reset");
-    const handAlert = (healthData.safe_alerts || [])[0];
+    const handAlert = localizeAlert((healthData.safe_alerts || [])[0]);
     let focusTitle, focusSub;
     if (stats.schedule_expiring) {
       const dRem = Number(stats.days_remaining || 0);
@@ -1097,7 +1128,7 @@
       const rows = healthData.schedule || [];
       body.innerHTML = rows
         .map((r) => {
-          const title = masked ? r.plan_masked : r.plan;
+          const title = masked ? localizeMaskedTitle(r.plan_masked) : r.plan;
           const durText = fmtDur(masked ? r.duration_masked : r.duration) || "—";
           const noteText =
             masked && r.note_sensitive
@@ -1304,7 +1335,7 @@
 
       const htmlParts = [];
       for (const [sec, list] of sections.entries()) {
-        htmlParts.push(`<div class="group-block"><div class="group-title">${escapeHtml(sec)}</div>`);
+        htmlParts.push(`<div class="group-block"><div class="group-title">${escapeHtml(localizeSection(sec))}</div>`);
         list.forEach((c) => {
           const isEd = editingConditionRow === c.row;
           htmlParts.push(`

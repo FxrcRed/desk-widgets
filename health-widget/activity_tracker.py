@@ -99,12 +99,18 @@ class ActivityTracker:
             work_sec, break_sec, snooze_sec, _, enabled = self._limits()
             now_mono = time.monotonic()
             now_wall = time.time()
-            note = self.auto_reset_note if now_mono < self.auto_reset_until else ""
             rem_work = max(0, int(round(work_sec - self.active_sec)))
             rem_rest = max(0, int(round(break_sec - self.rest_elapsed_sec)))
             rem_snooze = max(0, int(round(self.snooze_until_wall - now_wall))) if self.phase == "snoozed" else 0
             cfg = self._get_settings() or {}
             lang = cfg.get("language", "en")
+            note = ""
+            if self.auto_reset_note and now_mono < self.auto_reset_until:
+                note = (
+                    "Auto-reset after stepping away / sleep"
+                    if lang == "en"
+                    else self.auto_reset_note
+                )
             tips = MICRO_TIPS_EN if lang == "en" else MICRO_TIPS_ZH
             return {
                 "enabled": enabled,

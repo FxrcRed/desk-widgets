@@ -652,9 +652,8 @@ class WidgetController:
         return self.get_ui_state()
 
     def cycle_glass_theme(self):
-        nxt = {"dark": "light", "light": "auto", "auto": "dark"}.get(
-            self.config.get("glass_theme", "dark"), "dark"
-        )
+        # Toggle directly between visible dark and light glass (one click flips, next click flips back)
+        nxt = "light" if self._effective_dark() else "dark"
         return self.set_glass_theme(nxt)
 
     def set_language(self, lang: str):

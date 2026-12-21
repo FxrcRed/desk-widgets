@@ -173,8 +173,11 @@ class WidgetTests(unittest.TestCase):
     def test_theme_cycle_config_and_autostart(self):
         c = self.start()
         self.assertNotIn("always_on_top", self.app.ConfigStore.__module__ and c.config.snapshot())
-        for expected in ("light", "auto", "dark"):
+        for expected in ("light", "dark", "light"):
             self.assertEqual(c.cycle_glass_theme()["glass_theme"], expected)
+        c.set_glass_theme("auto")
+        with patch.object(self.wg, "is_windows_dark_mode", return_value=False):
+            self.assertEqual(c.cycle_glass_theme()["glass_theme"], "dark")
         with patch.object(self.wg, "set_autostart_enabled", return_value=False):
             self.assertFalse(c.toggle_autostart()["ok"])
         exe = self.path.parent / "pythonw.exe"

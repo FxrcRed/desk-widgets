@@ -188,6 +188,7 @@ class PublicHealthWidgetTests(unittest.TestCase):
         self.assertEqual(self.t.snapshot()["remaining_snooze_sec"], 10)
         self.advance(1, idle=20)
         self.assertEqual(self.t.phase, "working")
+        self.assertIn("Auto-reset", self.t.snapshot()["note"])
         self.t.start_break_now()
         self.c.sound.set_bgm.assert_called_with(True)
         self.t.skip_or_reset()

@@ -35,7 +35,9 @@
   --inset-border: rgba(255, 255, 255, 0.20);
   --pill-bg: rgba(255, 255, 255, 0.13);
   --pill-hover: rgba(255, 255, 255, 0.24);
-  --pill-active-bg: rgba(255, 255, 255, 0.28);
+  --seg-bg: rgba(255, 255, 255, 0.08);
+  --pill-active-bg: rgba(255, 255, 255, 0.24);
+  --seg-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 1px 3px rgba(0, 0, 0, 0.18);
 
   --fg: #ffffff;
   --fg-soft: rgba(255, 255, 255, 0.90);
@@ -78,7 +80,9 @@ html[data-theme="light"] {
   --inset-border: rgba(255, 255, 255, 0.76);
   --pill-bg: rgba(255, 255, 255, 0.44);
   --pill-hover: rgba(255, 255, 255, 0.72);
-  --pill-active-bg: rgba(0, 0, 0, 0.12);
+  --seg-bg: rgba(255, 255, 255, 0.30);
+  --pill-active-bg: rgba(255, 255, 255, 0.84);
+  --seg-active-shadow: 0 1px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
   --fg: #1c1c1e;
   --fg-soft: rgba(28, 28, 30, 0.86);
@@ -715,8 +719,8 @@ html[data-mode="expanded"] .compact-view {
   display: inline-flex;
   padding: 2px;
   border-radius: var(--radius-pill);
-  background: var(--track-bg);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--seg-bg);
+  border: 1px solid var(--inset-border);
   gap: 2px;
 }
 .seg-btn {
@@ -730,14 +734,15 @@ html[data-mode="expanded"] .compact-view {
   cursor: pointer;
   transition: all 120ms ease;
 }
-.seg-btn:hover {
+.seg-btn:hover:not(.active) {
   color: var(--fg);
+  background: var(--pill-bg);
 }
 .seg-btn.active {
   background: var(--pill-active-bg);
   color: var(--fg);
   font-weight: 700;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: var(--seg-active-shadow);
 }
 
 .exp-trend-svg {
