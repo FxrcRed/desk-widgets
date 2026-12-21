@@ -54,7 +54,7 @@
     btnSnooze.textContent = en ? `Snooze ${snoozeMin}m` : `延后 ${snoozeMin} 分钟`;
 
     if (currentPhase === "preview") {
-      dot.className = "rem-dot";
+      dot.className = t.popup_visible ? "rem-dot pulsing" : "rem-dot";
       title.textContent = en ? "Preview · Time to Stand Up" : "预览 · 该起来活动了";
       clock.textContent = fmtMMSS(t.break_sec || 300);
       tip.textContent = en
@@ -94,7 +94,7 @@
       btnSnooze.hidden = true;
       btnSkip.hidden = true;
     } else {
-      dot.className = "rem-dot";
+      dot.className = t.popup_visible ? "rem-dot pulsing" : "rem-dot";
       title.textContent = en ? "Time to Stand Up" : "该起来活动了";
       clock.textContent = fmtMMSS(t.break_sec || 300);
       tip.textContent = en
@@ -119,6 +119,10 @@
   document.getElementById("btn-skip").addEventListener("click", () => api()?.skip_break());
 
   window.onReminderUpdate = render;
+  window.onReminderHidden = () => {
+    const dot = document.getElementById("rem-dot");
+    if (dot) dot.classList.remove("pulsing");
+  };
 
   async function init() {
     const a = api();

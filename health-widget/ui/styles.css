@@ -569,7 +569,7 @@ html[data-theme="light"] .done-chip.done {
   height: 100%;
   border-radius: 999px;
   background: var(--c-blue);
-  transition: width 400ms ease, background 300ms ease;
+  transition: background 300ms ease;
 }
 .timer-fill.warn { background: var(--c-orange); }
 .timer-fill.rest { background: var(--c-green); }

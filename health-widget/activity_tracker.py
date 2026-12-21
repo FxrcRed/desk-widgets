@@ -67,6 +67,7 @@ class ActivityTracker:
 
         self.phase = "working"      # "working" | "snoozed" | "reminding" | "resting" | "break_done" | "paused"
         self.reset_seq = 0
+        self._last_emitted_key = None
         self.active_sec = 0.0
         self.rest_started_wall = 0.0
         self.rest_elapsed_sec = 0.0
@@ -185,7 +186,7 @@ class ActivityTracker:
             self._last_mono = now_mono
             self._last_wall = now_wall
 
-            work_sec, break_sec, _, grace_sec, enabled = self._limits()
+            work_sec, break_sec, snooze_sec, grace_sec, enabled = self._limits()
 
             idle_sec = wg.get_idle_seconds() if override_idle is None else float(override_idle)
             locked = wg.is_workstation_locked() if override_locked is None else bool(override_locked)
@@ -271,8 +272,20 @@ class ActivityTracker:
 
             cur_popup = self._effective_popup_locked()
             popup_changed = cur_popup != prev_popup
+            rem_snooze = max(0, int(round(self.snooze_until_wall - now_wall))) if self.phase == "snoozed" else 0
+            emit_key = (
+                self.phase, self.preview_active, self.reset_seq,
+                int(self.active_sec), int(self.rest_elapsed_sec), rem_snooze,
+                self.is_idle_paused, enabled,
+                bool(self.auto_reset_note and now_mono < self.auto_reset_until),
+                int(work_sec), int(break_sec), int(snooze_sec),
+            )
+            should_emit = popup_changed or emit_key != self._last_emitted_key
+            if should_emit:
+                self._last_emitted_key = emit_key
 
-        self._emit_changes(popup_changed, cur_popup)
+        if should_emit:
+            self._emit_changes(popup_changed, cur_popup)
         if completed_break and self._on_break_completed:
             try:
                 self._on_break_completed()

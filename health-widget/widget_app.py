@@ -730,14 +730,15 @@ class WidgetController:
         }
 
     def _push_reminder_state(self, tracker_snap=None):
-        t = tracker_snap if tracker_snap is not None else self.tracker.snapshot()
+        t = dict(tracker_snap) if tracker_snap is not None else self.tracker.snapshot()
         t["effective_theme"] = "dark" if self._effective_dark() else "light"
         t["today_breaks"] = self.store.get_today_stand_breaks()
-        t["wallpaper"] = self._get_reminder_wallpaper_alignment()
-        payload = json.dumps(t, ensure_ascii=False)
-        self._push_main_js(f"window.onTrackerUpdate && window.onTrackerUpdate({payload})", coalesce_key="tracker")
+        main_payload = json.dumps(t, ensure_ascii=False)
+        self._push_main_js(f"window.onTrackerUpdate && window.onTrackerUpdate({main_payload})", coalesce_key="tracker")
         if self._rem_hwnd and self._popup_rect and self._reminder_should_show:
-            self._push_rem_js(f"window.onReminderUpdate && window.onReminderUpdate({payload})", coalesce_key="reminder")
+            t["wallpaper"] = self._get_reminder_wallpaper_alignment()
+            rem_payload = json.dumps(t, ensure_ascii=False)
+            self._push_rem_js(f"window.onReminderUpdate && window.onReminderUpdate({rem_payload})", coalesce_key="reminder")
 
     def _on_tracker_tick(self, snap):
         with self._audio_lock:
@@ -834,6 +835,7 @@ class WidgetController:
                 self._popup_rect = px, py, pw, ph
                 self._push_reminder_state()
             else:
+                self._push_rem_js("window.onReminderHidden && window.onReminderHidden()", coalesce_key="reminder")
                 wg.hide_window(self._rem_hwnd)
                 try:
                     self._rem_form.Visible = False

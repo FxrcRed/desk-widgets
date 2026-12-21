@@ -167,6 +167,8 @@ html, body {
   border-radius: 50%;
   background: var(--c-orange);
   flex-shrink: 0;
+}
+.rem-dot.pulsing {
   animation: pulse 1.2s ease-in-out infinite;
 }
 .rem-dot.rest { background: var(--c-green); animation: none; }
