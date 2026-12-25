@@ -224,6 +224,30 @@ class PublicHealthWidgetTests(unittest.TestCase):
         with wave.open(str(self.root / "snd" / "break_bgm.wav")) as wav:
             self.assertEqual(wav.getsampwidth(), 2)
 
+        errors = []
+        recovered = threading.Event()
+        state = {"fail_poll": True, "opens": 0}
+
+        def flaky_send(cmd):
+            if cmd.startswith("open "):
+                state["opens"] += 1
+            if cmd == "status health_bgm mode" and state["fail_poll"]:
+                state["fail_poll"] = False
+                raise OSError(277, "MCI waveaudio: device lost")
+            if cmd == "play health_bgm from 0" and state["opens"] >= 2:
+                recovered.set()
+            return "playing"
+
+        with patch.object(self.audio, "_render", return_value=struct.pack("<4h", 0, 100, -100, 0)):
+            engine2 = self.audio.SoundEngine(flaky_send, Mock(), self.root / "snd", on_error=errors.append, retry_delay=0.03)
+            try:
+                engine2.set_bgm(True)
+                self.assertTrue(recovered.wait(2))
+                self.assertTrue(any("device lost" in e for e in errors))
+                engine2.set_bgm(False)
+            finally:
+                engine2.close()
+
     def test_compile_and_imports(self):
         for source in HEALTH_DIR.rglob("*.py"):
             with self.subTest(file=source):

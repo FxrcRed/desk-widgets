@@ -139,7 +139,7 @@ class WidgetController:
         self._data_seq = 0
         self._write_seq = 0
         self._audio_lock = threading.RLock()
-        self.sound = SoundEngine()
+        self.sound = SoundEngine(on_error=lambda msg: _log_error(f"audio: {msg}"))
         self._audio_phase = "working"
         self._audio_reset_seq = 0
         self._preview_timer = None

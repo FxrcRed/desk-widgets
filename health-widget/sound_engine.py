@@ -6,6 +6,7 @@ from pathlib import Path
 import queue
 import struct
 import threading
+import time
 import wave
 import winsound
 
@@ -74,6 +75,18 @@ def ensure_sounds(directory=SOUNDS, names=None):
 
 
 _WINMM_MCI = None
+_WINMM_ERR = None
+
+
+def _mci_error_text(code):
+    global _WINMM_ERR
+    if _WINMM_ERR is None:
+        fn = ctypes.WinDLL("winmm").mciGetErrorStringW
+        fn.argtypes = [wintypes.DWORD, wintypes.LPWSTR, wintypes.UINT]
+        fn.restype = wintypes.BOOL
+        _WINMM_ERR = fn
+    buf = ctypes.create_unicode_buffer(256)
+    return buf.value.strip() if _WINMM_ERR(code, buf, len(buf)) else ""
 
 
 def _send(command):
@@ -86,21 +99,31 @@ def _send(command):
     buf = ctypes.create_unicode_buffer(128)
     code = _WINMM_MCI(command, buf, len(buf), None)
     if code:
-        raise OSError(code, "MCI waveaudio")
+        detail = _mci_error_text(code)
+        raise OSError(code, f"MCI waveaudio: {detail}" if detail else "MCI waveaudio")
     return buf.value.strip().lower()
 
 
 class SoundEngine:
-    def __init__(self, mci_send=None, play_sound=None, directory=SOUNDS):
+    def __init__(self, mci_send=None, play_sound=None, directory=SOUNDS, on_error=None, retry_delay=1.5):
         self.directory = Path(directory)
         ensure_sounds(self.directory, names=tuple(CHIMES))
         self._send = mci_send or _send
         self._play = play_sound or winsound.PlaySound
+        self._on_error = on_error
+        self._retry_delay = max(0.02, float(retry_delay))
         self._commands = queue.Queue()
         self._lock = threading.Lock()
         self._closed = False
         self._thread = threading.Thread(target=self._run, name="HealthAudio", daemon=True)
         self._thread.start()
+
+    def _report_error(self, msg):
+        if self._on_error:
+            try:
+                self._on_error(msg)
+            except Exception:
+                pass
 
     def chime(self, name):
         with self._lock:
@@ -108,8 +131,8 @@ class SoundEngine:
                 try:
                     self._play(str(self.directory / (name + ".wav")),
                                winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-                except (OSError, RuntimeError):
-                    pass
+                except (OSError, RuntimeError) as exc:
+                    self._report_error(f"chime({name}) failed: {exc}")
 
     def set_bgm(self, enabled):
         stopped = None if enabled else threading.Event()
@@ -130,10 +153,14 @@ class SoundEngine:
     def _run(self):
         alias = "health_bgm"
         opened = False
+        wanted = False
+        failures = 0
+        retry_at = 0.0
+        last_logged = None
         try:
             ensure_sounds(self.directory, names=("break_bgm",))
-        except OSError:
-            pass
+        except OSError as exc:
+            self._report_error(f"ensure break_bgm failed: {exc}")
 
         def stop():
             nonlocal opened
@@ -145,26 +172,62 @@ class SoundEngine:
                         pass
                 opened = False
 
+        def open_and_play():
+            nonlocal opened, failures, retry_at, last_logged
+            path = self.directory / "break_bgm.wav"
+            self._send(f'open "{path}" type waveaudio alias {alias}')
+            opened = True
+            self._send(f"play {alias} from 0")
+            if failures:
+                self._report_error(f"break_bgm recovered after {failures} error(s)")
+            failures = 0
+            retry_at = 0.0
+            last_logged = None
+
         try:
             while True:
+                if opened:
+                    timeout = 0.08
+                elif wanted:
+                    timeout = max(0.0, retry_at - time.monotonic())
+                else:
+                    timeout = None
                 try:
-                    action, done = self._commands.get(timeout=0.08 if opened else None)
+                    action, done = self._commands.get(timeout=timeout)
                 except queue.Empty:
                     action, done = "poll", None
                 try:
                     if action == "quit":
                         return
                     if action == "stop":
+                        wanted = False
+                        failures = 0
+                        retry_at = 0.0
+                        last_logged = None
                         stop()
-                    elif action == "start" and not opened:
-                        path = self.directory / "break_bgm.wav"
-                        self._send(f'open "{path}" type waveaudio alias {alias}')
-                        opened = True
-                        self._send(f"play {alias} from 0")
-                    elif action == "poll" and self._send(f"status {alias} mode") == "stopped":
-                        self._send(f"play {alias} from 0")
-                except OSError:
+                    elif action == "start":
+                        wanted = True
+                        retry_at = 0.0
+                        if not opened:
+                            open_and_play()
+                    elif action == "poll":
+                        if opened:
+                            if not wanted:
+                                stop()
+                            elif self._send(f"status {alias} mode") == "stopped":
+                                self._send(f"play {alias} from 0")
+                        elif wanted and time.monotonic() >= retry_at:
+                            open_and_play()
+                except OSError as exc:
                     stop()
+                    if wanted:
+                        failures += 1
+                        delay = min(self._retry_delay * (2 ** min(failures - 1, 3)), max(self._retry_delay, 8.0))
+                        retry_at = time.monotonic() + delay
+                        err_text = str(exc)
+                        if failures == 1 or err_text != last_logged:
+                            last_logged = err_text
+                            self._report_error(f"break_bgm error (attempt {failures}, retry in {delay:.1f}s): {err_text}")
                 finally:
                     if done:
                         done.set()
