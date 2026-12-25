@@ -2,7 +2,7 @@
 
 # Desk Widgets
 
-**Pure-local Windows 11 desktop widgets — AI Token analytics & Daily Workout / Stand-Up Break companion.**
+**Pure-local Windows 11 desktop widgets — AI Token analytics, Daily Workout / Stand-Up Break companion, and DDL Countdown / Project Health Alerts.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0A84FF?style=flat-square&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-30D158?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
@@ -22,9 +22,9 @@
 
 ## Included Widgets
 
-Both widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-aliased corners, per-monitor pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, **Dark / Light / Auto** themes, **English by default** with live **EN / 中文** switching, and verified Windows auto-start.
+All three widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-aliased corners, per-monitor pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, **Dark / Light / Auto** themes, **English by default** with live **EN / 中文** switching, and verified Windows auto-start.
 
-- **Fixed Compact Startup & Non-Overlapping Expansion** — Both widgets always start compact at their saved desktop coordinates. Expanding never overwrites compact positions, automatically detects the companion widget's live window (or saved config fallback) to open with zero overlap inside the active monitor work area, and collapses strictly back to the original compact anchor.
+- **Fixed Compact Startup & Non-Overlapping Expansion** — Every widget always starts compact at its saved desktop coordinates (auto-stacking below existing cards). Expanding never overwrites compact positions, detects companion widgets' live windows (or saved config fallbacks) to open with zero overlap inside the active monitor work area, and collapses strictly back to the original compact anchor.
 
 ### 1. AI Token Widget (Root Directory)
 - **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
@@ -40,6 +40,16 @@ Both widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-ali
 - **Smart 40m → 5m Stand-Up Break Reminder** — Monitors active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection (including auto-reset if you step away during a snooze). Once 40 active minutes are reached, displays a **top-center topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) with explicit two-step confirmation: click **Stand Up** to start the break, and **Resume Timer** when back at your desk.
 - **Built-In Chime Alerts & Seamless Break BGM (Zero Extra Dependencies)** — Uses native Windows `winsound` for soft reminder chimes (`stand_up`, `break_done`, `resume_work`) and a dedicated single-thread `winmm` MCI `waveaudio` engine for a gentle 24-second seamless-looping standing-break ambient pad (`sounds/*.wav`, auto-generated on first launch and freely replaceable with your own `.wav` files). Includes independent **Reminder Sounds** and **Break Music** toggles across Settings, right-click menu, and system tray, plus Settings audition buttons.
 - **Backend-Enforced Session Privacy Mask** — Automatically redacts sensitive schedule notes, appointments, and body-status items on the backend before pushing data to the UI while locked (and blocks edits to sensitive rows until unlocked in expanded view; auto-relocks and clears frontend memory on collapse).
+
+### 3. DDL Countdown & Project Health Alert Widget (`ddl-widget/`)
+
+<div align="center">
+  <img src="assets/preview-ddl.png" alt="DDL Countdown & Project Health Alert Widget — Expanded Control Center & Compact Cards" width="100%" />
+</div>
+
+- **Dual-Source Deadline Countdown** — Automatically extracts upcoming deadlines from project `HANDOFF.md` files (with guardrails against example dates) and merges them with manually added personal deadlines (`ddl_data.json`, atomic save). Supports inline add/edit/check-off/delete, color-coded urgency pills (`≤3d` / overdue red, `4–7d` orange, `>7d` blue), and one-click restore for hidden auto-synced items.
+- **Silent Zero-Token Project Health Scanner** — Periodically audits your local workspace folders (`CREATE_NO_WINDOW`, zero console flashes, zero network calls) and translates Git & doc bloat metrics into plain everyday alerts: **unsaved changes**, **unbacked remote commits**, and **oversized `HANDOFF.md` (`>80L / 8KB`) or `CLAUDE.md`/`AGENTS.md` (`>120L / 12KB`) notes**. Static asset folders and local-only Git repositories are automatically recognized so they never trigger false alarms, and individual projects can be muted on demand.
+- **One-Click AI Wrap-Up Prompt Copy** — Uses native Win32 `CF_UNICODETEXT` clipboard writing (reliable even from unfocused frameless WebView2 windows) to copy a ready-to-paste bilingual cleanup prompt listing affected projects so you can paste straight into your AI coding assistant.
 
 ---
 
@@ -57,9 +67,10 @@ pip install -r requirements.txt
 
 - **Launch AI Token Widget**: Double-click `launch_widget.vbs` or `start_widget.bat` (debug: `python widget_app.py`)
 - **Launch Daily Health & Stand-Up Widget**: Double-click `health-widget\launch_widget.vbs` or `health-widget\start_widget.bat` (debug: `python health-widget\widget_app.py`)
+- **Launch DDL & Project Alerts Widget**: Double-click `ddl-widget\launch_widget.vbs` or `ddl-widget\start_widget.bat` (debug: `python ddl-widget\widget_app.py`)
 - **Run Offline Regression Tests**: `python -B -m unittest discover -s tests -v`
 
-> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`, `HEALTH_GLASS_WORK_SEC`, `HEALTH_GLASS_BREAK_SEC`, `HEALTH_GLASS_SNOOZE_SEC`.
+> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`, `HEALTH_GLASS_WORK_SEC`, `HEALTH_GLASS_BREAK_SEC`, `HEALTH_GLASS_SNOOZE_SEC`, `DDL_GLASS_PROJECTS_ROOT`.
 
 ## Controls
 
