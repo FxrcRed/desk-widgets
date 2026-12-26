@@ -8,32 +8,16 @@
     return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   }
 
-  const shell = document.getElementById("rem-shell");
-  const wpLayer = document.getElementById("rem-wallpaper");
-  let loadedWpVer = -1;
   let currentPhase = "reminding";
 
   function applyWallpaperSync(wp) {
-    if (!wp || !shell || !wpLayer) return;
-    if (wp.screen_lw && wp.screen_lh) {
-      shell.style.setProperty("--wp-w", `${wp.screen_lw}px`);
-      shell.style.setProperty("--wp-h", `${wp.screen_lh}px`);
-    }
-    if (typeof wp.win_lx === "number" && typeof wp.win_ly === "number") {
-      shell.style.setProperty("--wp-x", `${-wp.win_lx}px`);
-      shell.style.setProperty("--wp-y", `${-wp.win_ly}px`);
-    }
-    if (!wp.ok) {
-      loadedWpVer = -1;
-      wpLayer.style.backgroundImage = "none";
-    } else if (wp.version !== loadedWpVer) {
-      loadedWpVer = wp.version;
-      wpLayer.style.backgroundImage = `url("wallpaper_blur.jpg?v=${wp.version}")`;
-    }
+    window.LiquidGlass.sync(wp);
   }
 
-  function render(t) {
-    if (!t) return;
+  let latest = {};
+  function render(update) {
+    if (!update || (update.tracker_seq && update.tracker_seq <= latest.tracker_seq)) return;
+    const t = Object.assign(latest, update);
     document.documentElement.dataset.theme = t.effective_theme || "dark";
     if (t.wallpaper) applyWallpaperSync(t.wallpaper);
 
@@ -47,6 +31,11 @@
     const btnSkip = document.getElementById("btn-skip");
 
     const en = t.language !== "zh";
+    const lang = en ? "en" : "zh-CN";
+    if (document.documentElement.lang !== lang) {
+      document.documentElement.lang = lang;
+      document.title = en ? "Stand-Up Reminder" : "起身提醒";
+    }
     const workMin = t.work_minutes || Math.max(1, Math.round((t.work_sec || 2400) / 60));
     const snoozeMin = t.snooze_minutes || 10;
     currentPhase = t.preview_active ? "preview" : t.phase;

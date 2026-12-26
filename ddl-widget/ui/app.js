@@ -3,10 +3,8 @@
   window.addEventListener("drop", (e) => e.preventDefault());
 
   const shell = document.getElementById("glass-shell");
-  const wpLayer = document.getElementById("glass-wallpaper");
   const ctxMenu = document.getElementById("ctx-menu");
 
-  let loadedWpVer = -1;
   let isModeMorphing = false;
   let pendingHostState = null;
   let pendingWidgetData = null;
@@ -68,169 +66,16 @@
   }
 
   function applyWallpaperSync(wp) {
-    if (!wp) return;
-    if (wp.screen_lw && wp.screen_lh) {
-      shell.style.setProperty("--wp-w", `${wp.screen_lw}px`);
-      shell.style.setProperty("--wp-h", `${wp.screen_lh}px`);
-    }
-    if (typeof wp.win_lx === "number" && typeof wp.win_ly === "number") {
-      shell.style.setProperty("--wp-x", `${-wp.win_lx}px`);
-      shell.style.setProperty("--wp-y", `${-wp.win_ly}px`);
-    }
-    if (!wp.ok) {
-      loadedWpVer = -1;
-      wpLayer.style.backgroundImage = "none";
-    } else if (wp.version !== loadedWpVer) {
-      loadedWpVer = wp.version;
-      wpLayer.style.backgroundImage = `url("wallpaper_blur.jpg?v=${wp.version}")`;
-    }
+    if (!wp || wp.version < hostState.wallpaper?.version) return;
+    hostState.wallpaper = wp;
+    window.LiquidGlass.sync(wp);
   }
 
-  shell.addEventListener("pointermove", (e) => {
-    const rect = shell.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
-    const y = ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 100;
-    shell.style.setProperty("--mx", `${x.toFixed(1)}%`);
-    shell.style.setProperty("--my", `${y.toFixed(1)}%`);
-    shell.style.setProperty("--sheen-opacity", "1");
-  });
-  shell.addEventListener("pointerleave", () => {
-    shell.style.setProperty("--sheen-opacity", "0");
+  const finishPointerOp = CardUI.bindPointer({
+    api, busy: () => isModeMorphing, closeMenu: closeContextMenu,
+    sync: applyWallpaperSync, toggle: smoothSwitchMode,
   });
 
-  // ---- Pointer-Capture Move & 8-Direction Resize ----
-  let pointerOpSeq = 0;
-  let activePointer = null;
-  let stepInFlight = false;
-  let stepQueued = false;
-
-  async function pumpPointerStep() {
-    if (stepInFlight || !activePointer || !activePointer.started) return;
-    const mySeq = activePointer.seq;
-    stepInFlight = true;
-    try {
-      const a = api();
-      if (a) {
-        const wp = await a.step_pointer_op();
-        if (wp && typeof wp === "object" && activePointer && activePointer.seq === mySeq) {
-          applyWallpaperSync(wp);
-        }
-      }
-    } catch (_) {
-    } finally {
-      stepInFlight = false;
-      if (stepQueued && activePointer && activePointer.seq === mySeq && activePointer.started) {
-        stepQueued = false;
-        requestAnimationFrame(pumpPointerStep);
-      }
-    }
-  }
-
-  async function engagePointerOp(op) {
-    const a = api();
-    if (!a || !activePointer || activePointer.seq !== op.seq || op.started) return;
-    op.started = true;
-    try {
-      const ok = await a.begin_pointer_op(op.edge, op.seq);
-      if (!activePointer || activePointer.seq !== op.seq) {
-        if (ok) await a.end_pointer_op(op.seq);
-        return;
-      }
-      if (!ok) {
-        activePointer = null;
-        return;
-      }
-      if (stepQueued) {
-        stepQueued = false;
-        requestAnimationFrame(pumpPointerStep);
-      }
-    } catch (_) {
-      if (activePointer && activePointer.seq === op.seq) activePointer = null;
-    }
-  }
-
-  async function finishPointerOp() {
-    if (!activePointer) return;
-    const op = activePointer;
-    activePointer = null;
-    stepQueued = false;
-    try {
-      if (op.el.hasPointerCapture(op.pointerId)) op.el.releasePointerCapture(op.pointerId);
-    } catch (_) {}
-    if (op.started) {
-      const a = api();
-      if (a) {
-        try {
-          await a.end_pointer_op(op.seq);
-        } catch (_) {}
-      }
-    }
-  }
-
-  function onPointerDownOp(el, edge, e, requireThreshold) {
-    if (e.button !== 0 || isModeMorphing) return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeContextMenu();
-    if (!api()) return;
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch (_) {}
-    const op = {
-      seq: ++pointerOpSeq,
-      el,
-      edge,
-      pointerId: e.pointerId,
-      started: false,
-      requireThreshold: !!requireThreshold,
-      startX: e.clientX,
-      startY: e.clientY,
-    };
-    activePointer = op;
-    if (!op.requireThreshold) {
-      engagePointerOp(op);
-    }
-  }
-
-  function onPointerMoveOp(el, e) {
-    if (!activePointer || activePointer.el !== el) return;
-    if (!activePointer.started) {
-      const dx = e.clientX - activePointer.startX;
-      const dy = e.clientY - activePointer.startY;
-      if (dx * dx + dy * dy < 16) return;
-      stepQueued = true;
-      engagePointerOp(activePointer);
-      return;
-    }
-    if (stepInFlight) stepQueued = true;
-    else requestAnimationFrame(pumpPointerStep);
-  }
-
-  document.querySelectorAll("[data-resize]").forEach((el) => {
-    el.addEventListener("pointerdown", (e) => onPointerDownOp(el, el.dataset.resize, e, false));
-    el.addEventListener("pointermove", (e) => onPointerMoveOp(el, e));
-    el.addEventListener("pointerup", () => {
-      if (activePointer && activePointer.el === el) finishPointerOp();
-    });
-    el.addEventListener("pointercancel", () => {
-      if (activePointer && activePointer.el === el) finishPointerOp();
-    });
-  });
-
-  const dragBar = document.getElementById("drag-bar");
-  dragBar.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
-    onPointerDownOp(dragBar, "move", e, true);
-  });
-  dragBar.addEventListener("pointermove", (e) => onPointerMoveOp(dragBar, e));
-  dragBar.addEventListener("pointerup", () => {
-    if (activePointer && activePointer.el === dragBar) finishPointerOp();
-  });
-  dragBar.addEventListener("pointercancel", () => {
-    if (activePointer && activePointer.el === dragBar) finishPointerOp();
-  });
-
-  // ---- Pure GPU Mode Transition ----
   function nextFrame() {
     return new Promise((r) => requestAnimationFrame(() => r()));
   }
@@ -303,8 +148,8 @@
       return;
     }
 
-    await finishPointerOp();
     isModeMorphing = true;
+    await finishPointerOp();
     closeContextMenu();
     try {
       let origin = "right top";
@@ -330,8 +175,7 @@
 
       await waitForViewportSize(info.target_lw, info.target_lh, 180);
 
-      if (info.wallpaper) applyWallpaperSync(info.wallpaper);
-      if (info.state) hostState = Object.assign({}, hostState, info.state);
+      if (info.state && !CardUI.stale(info.state, hostState)) Object.assign(hostState, info.state);
       applyState();
 
       await nextFrame();
@@ -346,8 +190,7 @@
       if (pendingHostState) {
         const s = pendingHostState;
         pendingHostState = null;
-        hostState = Object.assign({}, hostState, s);
-        applyState();
+        window.onHostState(s);
       }
       if (pendingWidgetData) {
         const d = pendingWidgetData;
@@ -360,7 +203,6 @@
   }
 
   window.triggerSmoothMode = (mode) => smoothSwitchMode(mode);
-  window.onWidgetBlur = () => closeContextMenu();
 
   function focusNewDdlInput() {
     smoothSwitchMode("expanded", () => {
@@ -370,59 +212,14 @@
     });
   }
 
-  dragBar.addEventListener("dblclick", (e) => {
-    if (e.target.closest("button")) return;
-    smoothSwitchMode();
-  });
-
-  document.querySelectorAll(".top-actions button").forEach((btn) => {
-    btn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  });
-
-  async function copyPromptWithFeedback(text, btnEl, defaultLabel) {
-    let copied = false;
-    const a = api();
-    if (a && a.copy_text) {
-      try {
-        copied = !!(await a.copy_text(text));
-      } catch (_) {}
-    }
-    if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      } catch (_) {}
-    }
-    if (btnEl) {
-      btnEl.classList.add("copied");
-      btnEl.textContent = copied ? tr("已复制 ✓", "Copied ✓") : tr("复制失败", "Failed");
-      clearTimeout(btnEl._copyTid);
-      btnEl._copyTid = setTimeout(() => {
-        btnEl.classList.remove("copied");
-        btnEl.textContent = defaultLabel();
-      }, 1600);
-    }
-  }
-
-  async function callStateAction(fn) {
-    const a = api();
-    if (!a) return;
-    try {
-      const st = await fn(a);
-      if (st && typeof st === "object" && "mode" in st) {
-        window.onHostState(st);
-      }
-    } catch (err) {
-      console.error("Action failed:", err);
-    }
-  }
+  const callStateAction = CardUI.stateActions(api, err => console.error("Action failed:", err));
 
   document.getElementById("btn-quick-add").addEventListener("click", focusNewDdlInput);
   document.getElementById("btn-compact-more").addEventListener("click", focusNewDdlInput);
   document.getElementById("compact-health-main").addEventListener("click", () => {
     if (widgetData && widgetData.health && widgetData.health.attention_count > 0) {
       setProjFilter("attention");
-    }
+    } else setProjFilter("all");
     smoothSwitchMode("expanded");
   });
 
@@ -455,6 +252,7 @@
   );
 
   function setDdlFilter(val) {
+    if (ddlFilter === val) return;
     ddlFilter = val;
     document.querySelectorAll("#ddl-filter-group .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.ddlFilter === val);
@@ -463,11 +261,12 @@
   }
 
   function setProjFilter(val) {
+    if (projFilter === val) return;
     projFilter = val;
     document.querySelectorAll("#proj-filter-group .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.projFilter === val);
     });
-    renderExpandedProjects();
+    if (hostState.mode === "expanded") renderExpandedProjects();
   }
 
   document.querySelectorAll("#ddl-filter-group .seg-btn").forEach((btn) => {
@@ -522,6 +321,7 @@
 
   ddlForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (submitBtn.disabled) return;
     const title = titleInput.value.trim();
     const due = dateInput.value.trim();
     const note = noteInput.value.trim();
@@ -538,21 +338,23 @@
     showFormError("");
     const a = api();
     if (!a) return;
+    const submittedId = editingDdlId;
+    submitBtn.disabled = true;
     try {
       const res = editingDdlId
         ? await a.update_ddl(editingDdlId, title, due, note)
         : await a.add_ddl(title, due, note);
       if (res && res.ok) {
-        if (res.data) {
-          widgetData = res.data;
-          renderData();
-        }
-        resetDdlForm();
+        if (res?.data) window.onWidgetData(res.data);
+        if (editingDdlId === submittedId && title === titleInput.value.trim() &&
+            due === dateInput.value && note === noteInput.value.trim()) resetDdlForm();
       } else {
         showFormError((res && res.error) || tr("保存失败", "Could not save"));
       }
     } catch (_) {
       showFormError(tr("保存时出现错误", "Save error"));
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 
@@ -583,30 +385,17 @@
 
     const a = api();
     if (!a) return;
-    if (act === "toggle") {
-      const res = await a.toggle_ddl(id);
-      if (res && res.data) {
-        widgetData = res.data;
-        renderData();
-      }
-    } else if (act === "delete") {
-      if (editingDdlId === id) resetDdlForm();
-      const res = await a.delete_ddl(id);
-      if (res && res.data) {
-        widgetData = res.data;
-        renderData();
-      }
-    }
+    if (act !== "toggle" && act !== "delete") return;
+    const res = act === "toggle" ? await a.toggle_ddl(id) : await a.delete_ddl(id);
+    if (res?.ok && act === "delete" && editingDdlId === id) resetDdlForm();
+    if (res?.data) window.onWidgetData(res.data);
   });
 
   document.getElementById("btn-restore-auto").addEventListener("click", async () => {
     const a = api();
     if (!a) return;
     const res = await a.restore_hidden_auto();
-    if (res && res.data) {
-      widgetData = res.data;
-      renderData();
-    }
+    if (res?.data) window.onWidgetData(res.data);
   });
 
   document.getElementById("exp-proj-list").addEventListener("click", async (e) => {
@@ -632,10 +421,7 @@
       a.open_project_folder(projName);
     } else if (act === "mute") {
       const res = await a.toggle_mute_project(projName);
-      if (res && res.data) {
-        widgetData = res.data;
-        renderData();
-      }
+      if (res?.data) window.onWidgetData(res.data);
     }
   });
 
@@ -676,7 +462,7 @@
 
   ctxMenu.addEventListener("click", (e) => {
     const btn = e.target.closest(".ctx-item");
-    if (!btn) return;
+    if (!btn?.dataset.action) return;
     const act = btn.dataset.action;
     closeContextMenu();
     const a = api();
@@ -687,12 +473,18 @@
     if (!a) return;
     if (act === "refresh") a.refresh();
     else if (act === "toggle-mode") smoothSwitchMode();
-    else if (act === "cycle-theme") callStateAction((x) => x.cycle_glass_theme());
     else if (act === "cycle-lang") callStateAction((x) => x.cycle_language());
     else if (act === "open-root") a.open_projects_root();
     else if (act === "reset-geo") callStateAction((x) => x.reset_geometry());
     else if (act === "toggle-autostart") callStateAction((x) => x.toggle_autostart());
     else if (act === "quit") a.quit_app();
+  });
+
+  const themePicker = document.getElementById("ctx-theme-val");
+  themePicker.addEventListener("change", () => {
+    closeContextMenu();
+    const theme = themePicker.value;
+    callStateAction(a => a.set_glass_theme(theme));
   });
 
   function syncContextMenuLabels() {
@@ -702,32 +494,36 @@
       hostState.mode === "expanded"
         ? tr("收起为桌面小卡", "Collapse to Compact")
         : tr("展开管理面板", "Expand Panel");
-    document.getElementById("ctx-lbl-theme").textContent = tr("切换玻璃主题", "Switch Glass Theme");
-    document.getElementById("ctx-theme-val").textContent =
-      hostState.effective_theme === "light" ? tr("浅色", "Light") : tr("深色", "Dark");
+    document.getElementById("ctx-lbl-theme").textContent = tr("玻璃主题", "Glass Theme");
+    const themes = isEn()
+      ? { dark: "Dark", light: "Light", clear: "Clear", auto: "Auto" }
+      : { dark: "深色", light: "浅色", clear: "清透水滴", auto: "跟随系统" };
+    for (const option of themePicker.options) {
+      if (option.text !== themes[option.value]) option.text = themes[option.value];
+    }
+    themePicker.value = hostState.glass_theme;
     document.getElementById("ctx-lbl-lang").textContent = "Language / 语言";
     document.getElementById("ctx-lang-val").textContent = isEn() ? "EN" : "中文";
     document.getElementById("ctx-lbl-root").textContent = tr("打开项目总文件夹", "Open Projects Folder");
     document.getElementById("ctx-lbl-reset").textContent = tr("重置位置与尺寸", "Reset Position & Size");
     document.getElementById("ctx-lbl-auto").textContent = tr("开机自动启动", "Launch at Startup");
-    document.getElementById("ctx-lbl-quit").textContent = tr("退出小组件", "Quit Widget");
+    const quitLabel = hostState.unified ? tr("退出 Desk Widgets", "Quit Desk Widgets") : tr("退出小组件", "Quit Widget");
+    document.getElementById("ctx-lbl-quit").textContent = quitLabel;
+    document.getElementById("btn-close").title = quitLabel;
     document.getElementById("ctx-chk-auto").textContent = hostState.autostart ? "✓" : "";
   }
 
   function applyState() {
-    const html = document.documentElement;
-    html.dataset.mode = hostState.mode || "compact";
-    html.dataset.theme = hostState.effective_theme || "dark";
-    html.lang = isEn() ? "en" : "zh";
-
-    if (hostState.wallpaper) {
-      applyWallpaperSync(hostState.wallpaper);
-    }
-
-    const statusDot = document.getElementById("status-dot");
-    const refreshIcon = document.getElementById("icon-refresh");
-    statusDot.classList.toggle("syncing", !!hostState.refreshing);
-    refreshIcon.classList.toggle("spin", !!hostState.refreshing);
+    syncContextMenuLabels();
+    document.getElementById("autostart-dot").classList.toggle("on", !!hostState.autostart);
+    updateStatus();
+    if (!CardUI.applyShell(hostState)) return;
+    document.getElementById("btn-theme").title = tr("切换深色 / 浅色 / 清透水滴", "Switch Dark / Light / Clear");
+    document.getElementById("btn-mode").title = tr("展开 / 收起", "Expand / collapse");
+    document.getElementById("btn-quick-add").title = tr("新增截止事项", "Add deadline");
+    document.getElementById("btn-refresh").title = tr("刷新项目与壁纸", "Scan projects & wallpaper");
+    document.getElementById("btn-autostart").title = tr("切换开机自启", "Toggle autostart");
+    document.getElementById("btn-compact-copy").title = tr("复制整理话术", "Copy wrap-up prompt");
 
     document.getElementById("brand-title").textContent =
       hostState.mode === "expanded"
@@ -735,9 +531,9 @@
         : tr("DDL · 提醒", "DDL & Alerts");
 
     document.getElementById("btn-autostart-label").textContent = tr("开机自启", "Autostart");
-    document.getElementById("autostart-dot").classList.toggle("on", !!hostState.autostart);
     document.getElementById("btn-lang-label").textContent = isEn() ? "中文" : "EN";
 
+    document.getElementById("compact-health-main").title = tr("查看项目体检详情", "View project health details");
     document.getElementById("compact-ddl-title").textContent = tr("近期截止", "Upcoming DDLs");
     const copyCompactBtn = document.getElementById("btn-compact-copy");
     if (!copyCompactBtn.classList.contains("copied")) {
@@ -783,9 +579,11 @@
     const hDot = document.getElementById("compact-health-dot");
     const hHead = document.getElementById("compact-health-headline");
     const hSub = document.getElementById("compact-health-sub");
-    const topDot = document.getElementById("status-dot");
 
     if (!widgetData) {
+      hHead.textContent = tr("正在巡检项目…", "Scanning projects…");
+      hSub.textContent = "";
+      moreBtn.textContent = tr("+ 新建", "+ New");
       ddlBox.innerHTML = `<div class="c-add-placeholder" data-compact-add="1">${escapeHtml(
         tr("+ 添加近期截止事项", "+ Add a deadline")
       )}</div>`;
@@ -834,11 +632,39 @@
       ? health.headline_en || "All projects saved"
       : health.headline_zh || "全部已存档 · 笔记长度正常";
     hSub.textContent = isEn() ? health.subline_en || "" : health.subline_zh || "";
+  }
 
+  function updateStatus() {
+    if (!widgetData) return;
+    const topDot = document.getElementById("status-dot");
+    const tone = widgetData.health?.tone;
     const hasRed = (widgetData.urgent_ddl_count || 0) > 0 || tone === "danger";
     const hasWarn = (widgetData.soon_ddl_count || 0) > 0 || tone === "warn";
     topDot.classList.toggle("danger", hasRed && !hostState.refreshing);
     topDot.classList.toggle("warn", !hasRed && hasWarn && !hostState.refreshing);
+  }
+
+  // Retain unchanged rows, including keyboard focus and in-progress copy feedback.
+  function updateRows(list, rows, key, render) {
+    const scroll = list.scrollTop;
+    const old = new Map(Array.from(list.children, node => [node.dataset.key, node]));
+    let cursor = list.firstElementChild;
+    const template = document.createElement("template");
+    for (const row of rows) {
+      const id = key(row);
+      const markup = render(row);
+      let node = old.get(id);
+      if (node?.markup !== markup) {
+        template.innerHTML = markup;
+        node = template.content.firstElementChild;
+        node.dataset.key = id;
+        node.markup = markup;
+      } else old.delete(id);
+      if (cursor !== node) list.insertBefore(node, cursor);
+      cursor = node.nextElementSibling;
+    }
+    for (const node of old.values()) node.remove();
+    list.scrollTop = scroll;
   }
 
   function renderExpandedDdls() {
@@ -876,8 +702,7 @@
       return;
     }
 
-    listEl.innerHTML = filtered
-      .map((item) => {
+    updateRows(listEl, filtered, item => item.id, item => {
         const badge = isEn() ? item.badge_en : item.badge_zh;
         const srcTag = item.source === "auto" ? tr("自动同步", "Auto") : "";
         const metaParts = [item.due_date];
@@ -917,8 +742,7 @@
             </div>
           </div>
         `;
-      })
-      .join("");
+    });
   }
 
   function renderExpandedProjects() {
@@ -929,7 +753,10 @@
     const bHead = document.getElementById("exp-health-headline");
     const bSub = document.getElementById("exp-health-sub");
 
-    if (!widgetData || !widgetData.health) {
+    if (!widgetData?.health) {
+      scanPill.textContent = tr("巡检中…", "Scanning…");
+      bHead.textContent = tr("正在巡检项目…", "Scanning projects…");
+      bSub.textContent = "";
       listEl.innerHTML = "";
       return;
     }
@@ -938,7 +765,7 @@
     scanPill.textContent = isEn() ? `Checked ${h.scanned_at || "--:--"}` : `${h.scanned_at || "--:--"} 已巡检`;
     badgeEl.textContent =
       h.attention_count > 0
-        ? tr(`${h.attention_count} 项需关注`, `${h.attention_count} alerts`)
+        ? tr(`${h.attention_count} 项需关注`, h.attention_count === 1 ? "1 alert" : `${h.attention_count} alerts`)
         : tr(`全部正常 (${h.total_projects})`, `Clean (${h.total_projects})`);
 
     const tone = h.tone || "ok";
@@ -960,8 +787,7 @@
       return;
     }
 
-    listEl.innerHTML = filtered
-      .map((p) => {
+    updateRows(listEl, filtered, p => p.project, p => {
         const displayName = isEn() ? p.name_en : p.name_zh;
         const pDotCls = p.muted
           ? "muted"
@@ -1017,20 +843,21 @@
             <div class="proj-tags">${tagsHtml}</div>
           </div>
         `;
-      })
-      .join("");
+    });
   }
 
   function renderData() {
-    renderCompact();
-    renderExpandedDdls();
-    renderExpandedProjects();
+    updateStatus();
+    if (hostState.mode === "expanded") {
+      renderExpandedDdls();
+      renderExpandedProjects();
+    } else renderCompact();
   }
 
   window.onWallpaperSync = (wp) => applyWallpaperSync(wp);
 
   window.onHostState = (st) => {
-    if (!st) return;
+    if (!st || CardUI.stale(st, hostState) || CardUI.stale(st, pendingHostState)) return;
     if (isModeMorphing) {
       pendingHostState = st;
       return;
@@ -1040,7 +867,8 @@
   };
 
   window.onWidgetData = (data) => {
-    if (!data) return;
+    if (!data || (data.data_seq && data.data_seq <= Math.max(
+      widgetData?.data_seq || 0, pendingWidgetData?.data_seq || 0))) return;
     if (isModeMorphing) {
       pendingWidgetData = data;
       return;
@@ -1077,8 +905,8 @@
     try {
       const init = await a.get_initial_payload();
       if (init) {
-        if (init.state) hostState = Object.assign({}, hostState, init.state);
-        if (init.data) widgetData = init.data;
+        if (init.state) window.onHostState(init.state);
+        if (!widgetData && !pendingWidgetData && init.data) window.onWidgetData(init.data);
       }
     } catch (_) {}
     applyState();

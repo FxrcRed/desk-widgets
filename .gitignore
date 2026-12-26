@@ -4,6 +4,9 @@
 # Personal wallpaper, schedules & local user state
 **/ui/wallpaper_blur.jpg
 **/widget_config.json
+**/local_overrides.json
+**/privacy_keywords.json
+desk_widgets_config.json
 **/widget.log
 **/health_state.json
 **/ddl_data.json

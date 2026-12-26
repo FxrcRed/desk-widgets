@@ -1,19 +1,26 @@
-import ctypes
 import importlib.util
 import json
 import os
 from pathlib import Path
-import queue
 import threading
 import time
 import webbrowser
 
 import webview
 
-from config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES
-from tray import WidgetTray
-from wallpaper_blur import WallpaperBlurCache
-import win32_glass as wg
+if __package__:
+    from .config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES
+    from .tray import WidgetTray
+    from desk_core.wallpaper_blur import WallpaperBlurCache
+    from desk_core import win32_glass as wg
+else:
+    from config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES
+    from tray import WidgetTray
+    from wallpaper_blur import WallpaperBlurCache
+    import win32_glass as wg
+
+from desk_core.controller import CardRuntime
+from desk_core.js_worker import _CoalescingJsWorker
 
 COLLECTOR_SCRIPT_ENV = "TOKEN_GLASS_COLLECTOR_SCRIPT"
 UI_DIR = os.path.join(APP_DIR, "ui")
@@ -55,50 +62,37 @@ def _load_collector_module():
         spec.loader.exec_module(mod)
         return mod
 
-    import collect_token_usage
+    if __package__:
+        from . import collect_token_usage
+    else:
+        import collect_token_usage
 
     return collect_token_usage
 
 
-def _attach_desktop_bottom_hook(form):
-    """Subclass WinForms HWND to intercept WM_WINDOWPOSCHANGING and lock Z-order permanently to HWND_BOTTOM."""
-    import System.Windows.Forms as WinForms
+class WidgetController(CardRuntime):
+    widget_id = "token"
+    native = wg
+    script_path = os.path.abspath(__file__)
 
-    class DesktopBottomHook(WinForms.NativeWindow):
-        def WndProc(self, m):
-            if m.Msg == wg.WM_WINDOWPOSCHANGING:
-                try:
-                    ptr = int(m.LParam.ToInt64())
-                    if ptr:
-                        wp = ctypes.cast(ptr, ctypes.POINTER(wg.WINDOWPOS)).contents
-                        wp.hwndInsertAfter = wg.HWND_BOTTOM
-                        wp.flags = wp.flags & (~wg.SWP_NOZORDER)
-                except Exception:
-                    pass
-            super().WndProc(m)
-
-    hook = DesktopBottomHook()
-    hook.AssignHandle(form.Handle)
-    return hook
-
-
-class WidgetController:
-    def __init__(self, config: ConfigStore):
+    def __init__(self, config: ConfigStore, *, host=None,
+                 manage_tray=True, manage_autostart=True):
+        self._init_runtime(host, manage_tray, manage_autostart)
         self.config = config
         if self.config.get("always_on_top"):
             self.config.update(always_on_top=False)
 
         self.collector_mod = _load_collector_module()
-        self.collector = self.collector_mod.IncrementalTokenCollector()
+        if os.environ.get(COLLECTOR_SCRIPT_ENV, "").strip():
+            self.collector = self.collector_mod.IncrementalTokenCollector()
+        else:
+            self.collector = self.collector_mod.IncrementalTokenCollector(stop_event=self._stop_event)
         self.wp_cache = WallpaperBlurCache(WALLPAPER_BLUR_PATH)
         self.wp_meta = self.wp_cache.ensure_blurred()
 
         self.window = None
-        self.tray = None
         self.latest_data = None
 
-        self._stop_event = threading.Event()
-        self._loaded_event = threading.Event()
         self._refresh_lock = threading.Lock()
         self._refresh_flag_lock = threading.Lock()
         self._is_refreshing = False
@@ -111,36 +105,20 @@ class WidgetController:
         self._nav_guard_attached = False
         self._nav_handler = None
         self._new_win_handler = None
-        self._cleanup_lock = threading.Lock()
-        self._cleaned_up = False
         self.mode = "compact"
 
         self._drag_lock = threading.Lock()
         self._drag_ctx = None
 
-        # Dedicated JS push worker thread: never call window.evaluate_js() on the WinForms UI thread!
-        self._js_queue = queue.Queue()
-        self._js_thread = threading.Thread(target=self._js_push_worker, daemon=True, name="JsPushWorker")
-        self._js_thread.start()
+        self._js = _CoalescingJsWorker(
+            "TokenJsPushWorker",
+            lambda: self.window if self._loaded_event.is_set() else None,
+            self._stop_event,
+        )
+        self._js_workers = (self._js,)
 
-    def _js_push_worker(self):
-        while not self._stop_event.is_set():
-            try:
-                script = self._js_queue.get(timeout=0.4)
-            except queue.Empty:
-                continue
-            if script is None:
-                break
-            if self.window is not None and not self._stop_event.is_set():
-                try:
-                    self.window.evaluate_js(script)
-                except Exception:
-                    pass
-
-    def _push_js(self, script: str):
-        if self._stop_event.is_set():
-            return
-        self._js_queue.put(script)
+    def _push_js(self, script: str, coalesce_key=None):
+        self._js.push(script, coalesce_key)
 
     # ---- WinForms UI thread dispatch ----
     def _invoke_ui(self, fn, async_call=True):
@@ -168,14 +146,6 @@ class WidgetController:
             return wg.get_dpi_scale(self._hwnd)
         return 1.0
 
-    def _effective_dark(self) -> bool:
-        pref = self.config.get("glass_theme", "dark")
-        if pref == "dark":
-            return True
-        if pref == "light":
-            return False
-        return wg.is_windows_dark_mode()
-
     def _refresh_wallpaper(self, force=False):
         # Refit the source on a different aspect ratio, never in the per-frame drag path.
         size = None
@@ -199,6 +169,7 @@ class WidgetController:
         return {
             "ok": bool(self.wp_meta.get("ok")),
             "version": self.wp_meta.get("version", 0),
+            "dpr": scale,
             "screen_lw": round(sw / scale, 2),
             "screen_lh": round(sh / scale, 2),
             "win_lx": round(dx / scale, 2),
@@ -208,7 +179,7 @@ class WidgetController:
     def _push_wallpaper_alignment(self):
         wp = self._get_wallpaper_alignment()
         payload = json.dumps(wp, ensure_ascii=False)
-        self._push_js(f"window.onWallpaperSync && window.onWallpaperSync({payload})")
+        self._push_js(f"window.onWallpaperSync && window.onWallpaperSync({payload})", "wallpaper")
 
     def _apply_initial_glass(self):
         if not self._hwnd or self._form is None:
@@ -328,9 +299,10 @@ class WidgetController:
         def init_on_ui():
             import System.Windows.Forms as WinForms
 
-            # Subclass WM_WINDOWPOSCHANGING so clicks/focus NEVER raise widget over other apps
+            if self._stop_event.is_set():
+                return
             try:
-                self._bottom_hook = _attach_desktop_bottom_hook(form)
+                self._bottom_hook = wg.attach_desktop_bottom_hook(form)
             except Exception as exc:
                 _log_error(f"Bottom hook attach failed: {exc}")
 
@@ -351,6 +323,8 @@ class WidgetController:
 
                         def _do_restore():
                             try:
+                                if self._stop_event.is_set() or (self.host and not self.host.is_widget_visible(self.widget_id)):
+                                    return
                                 if not form.IsDisposed and form.WindowState == WinForms.FormWindowState.Minimized:
                                     form.WindowState = WinForms.FormWindowState.Normal
                                     wg.pin_to_desktop_bottom(self._hwnd)
@@ -360,7 +334,7 @@ class WidgetController:
 
                         self._invoke_ui(_do_restore)
 
-                    threading.Thread(target=_recover, daemon=True).start()
+                    self._launch(_recover, "RestoreWindow")
                     return
                 if not self._placing_window and self._drag_ctx is None:
                     self._push_wallpaper_alignment()
@@ -373,7 +347,8 @@ class WidgetController:
                 self._push_wallpaper_alignment()
 
             def on_deactivate(sender, e):
-                wg.pin_to_desktop_bottom(self._hwnd)
+                if self._bottom_hook is None:
+                    wg.pin_to_desktop_bottom(self._hwnd)
                 self._push_js("window.onWidgetBlur && window.onWidgetBlur()")
 
             form.LocationChanged += on_location_changed
@@ -403,7 +378,7 @@ class WidgetController:
     def _expanded_rect(self, compact_rect, scale):
         size = tuple(round(v * scale) for v in self.config.get_mode_size("expanded"))
         wa = wg.get_monitor_work_area_for_window(self._hwnd)
-        peer = wg.get_health_rect(scale)
+        peer = self.host.peer_rects(self.widget_id, scale) if self.host else wg.get_health_rect(scale)
         return wg.compute_expanded_rect(compact_rect, size, wa, peer, round(14 * scale))
 
     def _place_initial_window(self):
@@ -496,7 +471,12 @@ class WidgetController:
                 h = new_h
 
         # Synchronous UI-thread SetWindowPos so wallpaper offset returned below matches exact moved frame
-        self._invoke_ui(lambda: wg.set_window_bounds(self._hwnd, x, y, w, h), async_call=False)
+        def apply_step():
+            # A queued move can reach the STA after release, reset or a mode switch.
+            if self._drag_ctx is ctx and self.mode == ctx["mode"] and (x, y, w, h) != wg.get_window_rect(self._hwnd):
+                wg.set_window_bounds(self._hwnd, x, y, w, h)
+
+        self._invoke_ui(apply_step, async_call=False)
         return self._get_wallpaper_alignment()
 
     def end_pointer_op(self, seq=None):
@@ -533,9 +513,12 @@ class WidgetController:
 
     # ---- State & Data Push ----
     def get_ui_state(self):
+        seq = next(self._state_seq)
         snap = self.config.snapshot()
+        snap["state_seq"] = seq
         snap["mode"] = self.mode
-        snap["effective_theme"] = "dark" if self._effective_dark() else "light"
+        snap["unified"] = self.host is not None
+        snap["effective_theme"] = self._effective_theme()
         snap["autostart"] = self.is_autostart_enabled()
         snap["refreshing"] = self._is_refreshing
         snap["wallpaper"] = self._get_wallpaper_alignment()
@@ -543,13 +526,13 @@ class WidgetController:
 
     def _push_state(self):
         payload = json.dumps(self.get_ui_state(), ensure_ascii=False)
-        self._push_js(f"window.onHostState && window.onHostState({payload})")
+        self._push_js(f"window.onHostState && window.onHostState({payload})", "state")
 
     def _push_data(self):
         if self.latest_data is None:
             return
         payload = json.dumps(self.latest_data, ensure_ascii=False)
-        self._push_js(f"window.onTokenData && window.onTokenData({payload})")
+        self._push_js(f"window.onTokenData && window.onTokenData({payload})", "data")
 
     # ---- Mode Origin Prediction & Atomic Window Resize ----
     def _compute_target_geometry(self, target_mode: str):
@@ -642,46 +625,6 @@ class WidgetController:
             self.tray.update_menu()
         return self.get_ui_state()
 
-    def set_glass_theme(self, theme: str):
-        if theme not in ("dark", "light", "auto"):
-            return self.get_ui_state()
-        self.config.update(glass_theme=theme)
-        self._push_state()
-        if self.tray:
-            self.tray.update_menu()
-        return self.get_ui_state()
-
-    def cycle_glass_theme(self):
-        # Toggle directly between visible dark and light glass (one click flips, next click flips back)
-        nxt = "light" if self._effective_dark() else "dark"
-        return self.set_glass_theme(nxt)
-
-    def set_language(self, lang: str):
-        if lang not in ("zh", "en"):
-            return self.get_ui_state()
-        self.config.update(language=lang)
-        self._push_state()
-        if self.tray:
-            self.tray.update_menu()
-        return self.get_ui_state()
-
-    def cycle_language(self):
-        nxt = "zh" if self.config.get("language", "en") == "en" else "en"
-        return self.set_language(nxt)
-
-    def is_autostart_enabled(self) -> bool:
-        return wg.get_autostart_enabled()
-
-    def toggle_autostart(self):
-        target = not wg.get_autostart_enabled()
-        if not wg.set_autostart_enabled(target, os.path.abspath(__file__)):
-            error = "开机自启设置失败" if self.config.get("language") == "zh" else "Could not change autostart"
-            return {"ok": False, "error": error}
-        self._push_state()
-        if self.tray:
-            self.tray.update_menu()
-        return self.get_ui_state()
-
     def open_desktop_dashboard(self):
         html_path = self.collector_mod.DESKTOP_HTML_PATH
         if not os.path.isfile(html_path):
@@ -714,7 +657,8 @@ class WidgetController:
                 data = self.collector.collect(write_html=write_html)
                 self.latest_data = data
             except Exception as exc:
-                _log_error(f"refresh_sync error: {exc}")
+                if not self._stop_event.is_set():
+                    _log_error(f"refresh_sync error: {exc}")
             finally:
                 with self._refresh_flag_lock:
                     self._is_refreshing = False
@@ -736,7 +680,7 @@ class WidgetController:
                 with self._refresh_flag_lock:
                     self._is_refreshing = False
 
-        threading.Thread(target=_run, daemon=True, name="RefreshThread").start()
+        self._launch(_run, "RefreshThread")
         return True
 
     def _background_loop(self):
@@ -757,39 +701,15 @@ class WidgetController:
         # Configure hidden window first (bottom lock + hide taskbar + exact placement + glass)
         self._setup_native_window_early()
         self._refresh_wallpaper()
-        self.tray = WidgetTray(self)
-        self.tray.start()
+        self._start_tray(WidgetTray)
         self._loaded_event.wait(timeout=8.0)
+        if self._stop_event.is_set():
+            return
         self._invoke_ui(self._attach_navigation_guard, async_call=False)
         self._push_wallpaper_alignment()
         # Reveal directly at HWND_BOTTOM without activating or flashing above other apps
-        self._invoke_ui(lambda: wg.show_window_at_bottom(self._hwnd), async_call=False)
-        threading.Thread(target=self._background_loop, daemon=True, name="AutoRefreshLoop").start()
-
-    def cleanup_hooks(self):
-        with self._cleanup_lock:
-            if self._cleaned_up:
-                return
-            self._cleaned_up = True
-        self._stop_event.set()
-        self._js_queue.put(None)
-        if self._bottom_hook is not None:
-            hook = self._bottom_hook
-            self._bottom_hook = None
-            try:
-                self._invoke_ui(lambda: hook.ReleaseHandle(), async_call=False)
-            except Exception:
-                pass
-        if self.tray:
-            self.tray.stop()
-
-    def quit_app(self):
-        self.cleanup_hooks()
-        if self.window:
-            try:
-                self.window.destroy()
-            except Exception:
-                pass
+        self._reveal()
+        self._launch(self._background_loop, "AutoRefreshLoop")
 
 
 class JsBridgeApi:
@@ -797,6 +717,9 @@ class JsBridgeApi:
 
     def __init__(self, controller: WidgetController):
         self._c = controller
+
+    def get_wallpaper_data(self):
+        return self._c.wp_cache.get_wallpaper_data()
 
     def get_initial_payload(self):
         data = self._c.latest_data
@@ -832,6 +755,9 @@ class JsBridgeApi:
 
     def toggle_include_history(self):
         return self._c.toggle_include_history()
+
+    def set_glass_theme(self, theme):
+        return self._c.set_glass_theme(theme)
 
     def cycle_glass_theme(self):
         return self._c.cycle_glass_theme()
@@ -876,6 +802,7 @@ def main():
             min_size=(min_w, min_h),
             resizable=True,
             frameless=True,
+            easy_drag=False,
             transparent=True,
             shadow=False,
             hidden=True,

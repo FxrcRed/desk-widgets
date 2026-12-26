@@ -2,7 +2,10 @@ import os
 import threading
 import time
 
-import win32_glass as wg
+if __package__:
+    from desk_core import win32_glass as wg
+else:
+    import win32_glass as wg
 
 MICRO_TIPS_ZH = [
     "起身走动，放松肩颈与手腕",
@@ -67,6 +70,7 @@ class ActivityTracker:
 
         self.phase = "working"      # "working" | "snoozed" | "reminding" | "resting" | "break_done" | "paused"
         self.reset_seq = 0
+        self._snapshot_seq = 0
         self._last_emitted_key = None
         self.active_sec = 0.0
         self.rest_started_wall = 0.0
@@ -113,7 +117,9 @@ class ActivityTracker:
                     else self.auto_reset_note
                 )
             tips = MICRO_TIPS_EN if lang == "en" else MICRO_TIPS_ZH
+            self._snapshot_seq += 1
             return {
+                "tracker_seq": self._snapshot_seq,
                 "enabled": enabled,
                 "language": lang,
                 "phase": self.phase,
@@ -150,6 +156,8 @@ class ActivityTracker:
 
     def stop(self):
         self._stop_event.set()
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join(timeout=1)
 
     def _emit_changes(self, popup_changed, want_popup):
         if popup_changed and self._on_popup_visibility:

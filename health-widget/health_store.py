@@ -1,4 +1,6 @@
 import datetime
+from functools import lru_cache
+from pathlib import Path
 import json
 import os
 import re
@@ -7,7 +9,10 @@ import threading
 import time
 import openpyxl
 
-from config_store import APP_DIR
+if __package__:
+    from .config_store import APP_DIR
+else:
+    from config_store import APP_DIR
 
 EXCEL_PATH_ENV = "HEALTH_GLASS_EXCEL_PATH"
 PRIVACY_KEYWORDS_ENV = "HEALTH_GLASS_PRIVACY_KEYWORDS"
@@ -16,7 +21,33 @@ DEMO_EXCEL_PATH = os.path.join(APP_DIR, "examples", "daily_plan_demo.xlsx")
 BACKUPS_DIR = os.path.join(APP_DIR, "backups")
 STATE_PATH = os.path.join(APP_DIR, "health_state.json")
 MAX_BACKUPS = 20
-AUTO_BACKUP_RE = re.compile(r"^daily_plan_auto_\d{8}_\d{6}_\d{6}_\d+\.xlsx$")
+LOCAL_OVERRIDES_PATH = Path(APP_DIR) / "local_overrides.json"
+
+
+@lru_cache(maxsize=1)
+def _overrides(path):
+    """Read once at launch, never during each workbook cell check."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _local_path(key, default=None):
+    value = _overrides(LOCAL_OVERRIDES_PATH).get(key)
+    if not isinstance(value, str) or not value.strip():
+        return default
+    path = Path(os.path.expandvars(value.strip())).expanduser()
+    return str((Path(LOCAL_OVERRIDES_PATH).parent / path).resolve())
+
+
+def _local_strings(key):
+    values = _overrides(LOCAL_OVERRIDES_PATH).get(key, [])
+    if not isinstance(values, list):
+        return ()
+    return tuple(s.strip() for s in values if isinstance(s, str) and s.strip())
+
 
 DEFAULT_SENSITIVE_KEYWORDS = (
     "私密", "隐私", "病历", "症状", "处方", "复查", "体检", "抽血",
@@ -29,16 +60,17 @@ CLINIC_KEYWORDS = ("门诊", "医院", "检查", "挂号", "复查", "体检", "
 
 def _get_sensitive_keywords():
     extra = os.environ.get(PRIVACY_KEYWORDS_ENV, "").strip()
-    if not extra:
-        return DEFAULT_SENSITIVE_KEYWORDS
     custom = tuple(k.strip() for k in extra.split(",") if k.strip())
-    return DEFAULT_SENSITIVE_KEYWORDS + custom
+    return DEFAULT_SENSITIVE_KEYWORDS + custom + _local_strings("privacy_keywords")
 
 
 def resolve_excel_path() -> str:
     override = os.environ.get(EXCEL_PATH_ENV, "").strip()
     if override:
         return os.path.abspath(os.path.expanduser(override))
+    local = _local_path("excel_path")
+    if local:
+        return local
     if not os.path.isfile(DEFAULT_EXCEL_PATH) and os.path.isfile(DEMO_EXCEL_PATH):
         try:
             shutil.copyfile(DEMO_EXCEL_PATH, DEFAULT_EXCEL_PATH)
@@ -63,10 +95,12 @@ def _is_sensitive_text(text: str) -> bool:
 def _has_clinic_dept(text: str) -> bool:
     if not text:
         return False
-    return bool(re.search(
+    matches = re.finditer(
         r"医院|门诊|诊疗|clinic|hospital|(?:内|外|儿|妇产?|产|眼|口腔|耳鼻喉|耳鼻咽喉|皮肤|"
         r"精神|心理|康复|麻醉|心血管|内分泌|呼吸|消化|神经|肿瘤|"
-        r"急诊|全|检验|放射|中医|疼痛|风湿免疫|感染|针灸|正畸|牙)科", text, re.I))
+        r"急诊|全|检验|放射|中医|疼痛|风湿免疫|感染|针灸|正畸|牙)科", text, re.I)
+    exclusions = _local_strings("clinic_exclusions")
+    return any(match.group() not in exclusions for match in matches)
 
 
 def _mask_schedule_title(title: str) -> str:
@@ -202,7 +236,9 @@ def _check_replaceable(path):
     handle = create(path, 0x10000, 7, None, 3, 0, None)
     if handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
-    kernel.CloseHandle(wintypes.HANDLE(handle))
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    kernel.CloseHandle(handle)
 
 
 def frontend_data(data, masked):
@@ -239,9 +275,14 @@ def frontend_data(data, masked):
 class HealthDataStore:
     """Loads & safely writes back daily_plan.xlsx with optimistic concurrency and rolling backups."""
 
-    def __init__(self, excel_path=None, state_path=STATE_PATH):
-        self.excel_path = excel_path or resolve_excel_path()
-        self.state_path = state_path
+    def __init__(self, excel_path=None, state_path=None, backups_dir=None):
+        self.excel_path = os.fspath(excel_path or resolve_excel_path())
+        self.state_path = os.fspath(state_path or _local_path("state_path", STATE_PATH))
+        self.backups_dir = os.fspath(backups_dir or _local_path("backups_dir", BACKUPS_DIR))
+        self.stem = Path(self.excel_path).stem
+        self.AUTO_BACKUP_RE = re.compile(
+            rf"^{re.escape(self.stem)}_auto_\d{{8}}_\d{{6}}_\d{{6}}_\d+\.xlsx$"
+        )
         self._lock = threading.Lock()
         self._last_sig = None  # (exists, mtime_ns, size, last_load_ok)
         self._backup_seq = 0
@@ -325,12 +366,12 @@ class HealthDataStore:
         """Create a unique, non-colliding backup before write-back; abort on any failure."""
         if not os.path.isfile(self.excel_path):
             raise FileNotFoundError(f"找不到表格文件：{self.excel_path}")
-        os.makedirs(BACKUPS_DIR, exist_ok=True)
+        os.makedirs(self.backups_dir, exist_ok=True)
         now = datetime.datetime.now()
         self._backup_seq += 1
         while True:
-            name = f"daily_plan_auto_{now.strftime('%Y%m%d_%H%M%S_%f')}_{self._backup_seq}.xlsx"
-            dst = os.path.join(BACKUPS_DIR, name)
+            name = f"{self.stem}_auto_{now.strftime('%Y%m%d_%H%M%S_%f')}_{self._backup_seq}.xlsx"
+            dst = os.path.join(self.backups_dir, name)
             if not os.path.exists(dst):
                 break
             self._backup_seq += 1
@@ -348,12 +389,12 @@ class HealthDataStore:
     def _prune_backups_locked(self):
         try:
             auto_files = sorted(
-                [f for f in os.listdir(BACKUPS_DIR) if AUTO_BACKUP_RE.match(f)]
+                [f for f in os.listdir(self.backups_dir) if self.AUTO_BACKUP_RE.fullmatch(f)]
             )
             while len(auto_files) > MAX_BACKUPS:
                 oldest = auto_files.pop(0)
                 try:
-                    os.remove(os.path.join(BACKUPS_DIR, oldest))
+                    os.remove(os.path.join(self.backups_dir, oldest))
                 except OSError:
                     pass
         except Exception:

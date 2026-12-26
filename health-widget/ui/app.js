@@ -3,11 +3,9 @@
   window.addEventListener("drop", (e) => e.preventDefault());
 
   const shell = document.getElementById("glass-shell");
-  const wpLayer = document.getElementById("glass-wallpaper");
   const ctxMenu = document.getElementById("ctx-menu");
   const toastBar = document.getElementById("toast-bar");
 
-  let loadedWpVer = -1;
   let isModeMorphing = false;
   let pendingHostState = null;
   let pendingHealthData = null;
@@ -174,7 +172,7 @@
   function mergeHostState(incoming) {
     if (!incoming || typeof incoming !== "object") return { updated: false, relocked: false };
     const seq = Number(incoming.state_seq || 0);
-    if (seq > 0 && seq < lastAppliedStateSeq) return { updated: false, relocked: false };
+    if (seq > 0 && seq <= lastAppliedStateSeq) return { updated: false, relocked: false };
     const wasMasked = isEffectiveMasked();
     if (seq > 0) lastAppliedStateSeq = seq;
     hostState = Object.assign({}, hostState, incoming);
@@ -199,153 +197,16 @@
   }
 
   function applyWallpaperSync(wp) {
-    if (!wp) return;
-    if (wp.screen_lw && wp.screen_lh) {
-      shell.style.setProperty("--wp-w", `${wp.screen_lw}px`);
-      shell.style.setProperty("--wp-h", `${wp.screen_lh}px`);
-    }
-    if (typeof wp.win_lx === "number" && typeof wp.win_ly === "number") {
-      shell.style.setProperty("--wp-x", `${-wp.win_lx}px`);
-      shell.style.setProperty("--wp-y", `${-wp.win_ly}px`);
-    }
-    if (!wp.ok) {
-      loadedWpVer = -1;
-      wpLayer.style.backgroundImage = "none";
-    } else if (wp.version !== loadedWpVer) {
-      loadedWpVer = wp.version;
-      wpLayer.style.backgroundImage = `url("wallpaper_blur.jpg?v=${wp.version}")`;
-    }
+    if (!wp || wp.version < hostState.wallpaper?.version) return;
+    hostState.wallpaper = wp;
+    window.LiquidGlass.sync(wp);
   }
 
-  // ---- Dynamic Specular Sheen ----
-  shell.addEventListener("pointermove", (e) => {
-    const rect = shell.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
-    const y = ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 100;
-    shell.style.setProperty("--mx", `${x.toFixed(1)}%`);
-    shell.style.setProperty("--my", `${y.toFixed(1)}%`);
-    shell.style.setProperty("--sheen-opacity", "1");
-  });
-  shell.addEventListener("pointerleave", () => {
-    shell.style.setProperty("--sheen-opacity", "0");
+  const finishPointerOp = CardUI.bindPointer({
+    api, busy: () => isModeMorphing, closeMenu: closeContextMenu,
+    sync: applyWallpaperSync, toggle: smoothSwitchMode,
   });
 
-  // ---- Smooth Pointer-Capture Move & 8-Direction Resize ----
-  let pointerOpSeq = 0;
-  let activePointer = null;
-  let stepInFlight = false;
-  let stepQueued = false;
-
-  async function pumpPointerStep() {
-    if (stepInFlight || !activePointer || !activePointer.started) return;
-    const mySeq = activePointer.seq;
-    stepInFlight = true;
-    try {
-      const a = api();
-      if (a) {
-        const wp = await a.step_pointer_op();
-        if (wp && typeof wp === "object" && activePointer && activePointer.seq === mySeq) {
-          applyWallpaperSync(wp);
-        }
-      }
-    } catch (_) {
-    } finally {
-      stepInFlight = false;
-      if (stepQueued && activePointer && activePointer.seq === mySeq && activePointer.started) {
-        stepQueued = false;
-        requestAnimationFrame(pumpPointerStep);
-      }
-    }
-  }
-
-  async function engagePointerOp(op) {
-    const a = api();
-    if (!a || !activePointer || activePointer.seq !== op.seq || op.started) return;
-    op.started = true;
-    try {
-      const ok = await a.begin_pointer_op(op.edge, op.seq);
-      if (!activePointer || activePointer.seq !== op.seq) {
-        if (ok) await a.end_pointer_op(op.seq);
-        return;
-      }
-      if (!ok) { activePointer = null; return; }
-      if (stepQueued) {
-        stepQueued = false;
-        requestAnimationFrame(pumpPointerStep);
-      }
-    } catch (_) {
-      if (activePointer && activePointer.seq === op.seq) activePointer = null;
-    }
-  }
-
-  async function finishPointerOp() {
-    if (!activePointer) return;
-    const op = activePointer;
-    activePointer = null;
-    stepQueued = false;
-    try {
-      if (op.el.hasPointerCapture(op.pointerId)) op.el.releasePointerCapture(op.pointerId);
-    } catch (_) {}
-    if (op.started) {
-      const a = api();
-      if (a) {
-        try { await a.end_pointer_op(op.seq); } catch (_) {}
-      }
-    }
-  }
-
-  function onPointerDownOp(el, edge, e, requireThreshold) {
-    if (e.button !== 0 || isModeMorphing) return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeContextMenu();
-    if (!api()) return;
-    try { el.setPointerCapture(e.pointerId); } catch (_) {}
-    const op = {
-      seq: ++pointerOpSeq,
-      el,
-      edge,
-      pointerId: e.pointerId,
-      started: false,
-      requireThreshold: !!requireThreshold,
-      startX: e.clientX,
-      startY: e.clientY,
-    };
-    activePointer = op;
-    if (!op.requireThreshold) engagePointerOp(op);
-  }
-
-  function onPointerMoveOp(el, e) {
-    if (!activePointer || activePointer.el !== el) return;
-    if (!activePointer.started) {
-      const dx = e.clientX - activePointer.startX;
-      const dy = e.clientY - activePointer.startY;
-      if (dx * dx + dy * dy < 16) return;
-      stepQueued = true;
-      engagePointerOp(activePointer);
-      return;
-    }
-    if (stepInFlight) stepQueued = true;
-    else requestAnimationFrame(pumpPointerStep);
-  }
-
-  document.querySelectorAll("[data-resize]").forEach((el) => {
-    el.addEventListener("pointerdown", (e) => onPointerDownOp(el, el.dataset.resize, e, false));
-    el.addEventListener("pointermove", (e) => onPointerMoveOp(el, e));
-    el.addEventListener("pointerup", () => { if (activePointer && activePointer.el === el) finishPointerOp(); });
-    el.addEventListener("pointercancel", () => { if (activePointer && activePointer.el === el) finishPointerOp(); });
-  });
-
-  const dragBar = document.getElementById("drag-bar");
-  dragBar.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
-    onPointerDownOp(dragBar, "move", e, true);
-  });
-  dragBar.addEventListener("pointermove", (e) => onPointerMoveOp(dragBar, e));
-  dragBar.addEventListener("pointerup", () => { if (activePointer && activePointer.el === dragBar) finishPointerOp(); });
-  dragBar.addEventListener("pointercancel", () => { if (activePointer && activePointer.el === dragBar) finishPointerOp(); });
-
-  // ---- Pure GPU Mode Transition ----
   function nextFrame() { return new Promise((r) => requestAnimationFrame(() => r())); }
   function waitForTransition(el, propName, fallbackMs) {
     return new Promise((resolve) => {
@@ -401,8 +262,8 @@
     if (!targetMode) targetMode = hostState.mode === "expanded" ? "compact" : "expanded";
     if (targetMode === hostState.mode) return;
 
-    await finishPointerOp();
     isModeMorphing = true;
+    await finishPointerOp();
     pendingHostState = null;
     closeContextMenu();
     editingScheduleRow = null;
@@ -428,7 +289,6 @@
 
       await waitForViewportSize(info.target_lw, info.target_lh, 180);
 
-      if (info.wallpaper) applyWallpaperSync(info.wallpaper);
       if (info.state) mergeHostState(info.state);
       applyState(true);
 
@@ -457,30 +317,7 @@
 
   window.triggerSmoothMode = (mode) => smoothSwitchMode(mode);
 
-  dragBar.addEventListener("dblclick", (e) => {
-    if (e.target.closest("button")) return;
-    smoothSwitchMode();
-  });
-  document.querySelectorAll(".top-actions button").forEach((btn) => {
-    btn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  });
-
-  // ---- Top Bar & Compact Controls ----
-  async function callStateAction(fn) {
-    const a = api();
-    if (!a) return null;
-    try {
-      const st = await fn(a);
-      if (st && typeof st === "object" && "mode" in st) {
-        window.onHostState(st);
-        return st;
-      }
-      return null;
-    } catch (_) {
-      showToast(tr("操作失败", "Action failed"));
-      return null;
-    }
-  }
+  const callStateAction = CardUI.stateActions(api, err => showToast(err.message || tr("操作失败", "Action failed")));
 
   document.getElementById("btn-refresh").addEventListener("click", () => api()?.refresh());
   document.getElementById("btn-mode").addEventListener("click", () => smoothSwitchMode());
@@ -491,15 +328,8 @@
   document.getElementById("btn-lang").addEventListener("click", () =>
     callStateAction((a) => a.cycle_language())
   );
-  document.getElementById("btn-privacy").addEventListener("click", async () => {
-    const st = await callStateAction((a) => a.toggle_privacy_mask());
-    if (st && st.privacy_mask) {
-      // Immediately close any sensitive editor when re-locking
-      editingScheduleRow = null;
-      editingConditionRow = null;
-      renderExpandedTab();
-    }
-  });
+  const togglePrivacy = () => callStateAction(a => a.toggle_privacy_mask());
+  document.getElementById("btn-privacy").addEventListener("click", togglePrivacy);
   document.getElementById("btn-open-excel").addEventListener("click", async () => {
     const res = await api()?.open_excel();
     if (res && !res.ok) showToast(res.error || tr("无法打开表格", "Failed to open workbook"));
@@ -541,7 +371,9 @@
 
   document.querySelectorAll("#exp-tab-group .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (activeTab === "settings" && btn.dataset.tab !== activeTab) api()?.stop_preview();
+      if (activeTab === btn.dataset.tab) return;
+      if (activeTab === "settings") api()?.stop_preview();
+      editingBaseVersion = null;
       activeTab = btn.dataset.tab;
       editingScheduleRow = null;
       editingConditionRow = null;
@@ -572,7 +404,7 @@
   });
   ctxMenu.addEventListener("click", async (e) => {
     const btn = e.target.closest(".ctx-item");
-    if (!btn) return;
+    if (!btn?.dataset.action) return;
     const act = btn.dataset.action;
     closeContextMenu();
     const a = api();
@@ -593,16 +425,7 @@
       showToast(skipping ? tr("已跳过休息，开始下一轮计时", "Break skipped · next cycle started") : tr("计时已重置", "Timer reset"));
     }
     else if (act === "toggle-reminder") callStateAction((x) => x.toggle_reminder_enabled());
-    else if (act === "toggle-privacy") {
-      if (hostState.mode !== "expanded") return;
-      const st = await callStateAction((x) => x.toggle_privacy_mask());
-      if (st && st.privacy_mask) {
-        editingScheduleRow = null;
-        editingConditionRow = null;
-        renderExpandedTab();
-      }
-    }
-    else if (act === "cycle-theme") callStateAction((x) => x.cycle_glass_theme());
+    else if (act === "toggle-privacy" && hostState.mode === "expanded") togglePrivacy();
     else if (act === "cycle-lang") callStateAction((x) => x.cycle_language());
     else if (act === "open-excel") {
       const result = await a.open_excel();
@@ -614,6 +437,13 @@
     else if (act === "reset-geo") callStateAction((x) => x.reset_geometry());
     else if (act === "toggle-autostart") callStateAction((x) => x.toggle_autostart());
     else if (act === "quit") a.quit_app();
+  });
+
+  const themePicker = document.getElementById("ctx-theme-val");
+  themePicker.addEventListener("change", () => {
+    closeContextMenu();
+    const theme = themePicker.value;
+    callStateAction(a => a.set_glass_theme(theme));
   });
 
   function syncContextMenuLabels() {
@@ -640,24 +470,28 @@
         : tr("重置连续用电脑计时", "Reset Work Timer");
     document.getElementById("ctx-lbl-rem").textContent = tr("开启久坐起身提醒", "Stand-Up Reminder");
     document.getElementById("ctx-lbl-priv").textContent = tr("隐私遮罩", "Privacy Mask");
-    document.getElementById("ctx-lbl-theme").textContent = tr("切换玻璃主题", "Switch Glass Theme");
+    document.getElementById("ctx-lbl-theme").textContent = tr("玻璃主题", "Glass Theme");
     document.getElementById("ctx-lbl-lang").textContent = tr("语言 / Language", "Language / 语言");
     document.getElementById("ctx-lang-val").textContent = isEn() ? "EN" : "中文";
     document.getElementById("ctx-lbl-excel").textContent = tr("打开 Excel 原表", "Open Excel Workbook");
     document.getElementById("ctx-lbl-geo").textContent = tr("重置位置与尺寸", "Reset Position & Size");
     document.getElementById("ctx-lbl-auto").textContent = tr("开机自动启动", "Launch at Startup");
-    document.getElementById("ctx-lbl-quit").textContent = tr("退出小组件", "Quit Widget");
+    const quitLabel = hostState.unified ? tr("退出 Desk Widgets", "Quit Desk Widgets") : tr("退出小组件", "Quit Widget");
+    document.getElementById("ctx-lbl-quit").textContent = quitLabel;
+    document.getElementById("btn-close").title = quitLabel;
     document.getElementById("ctx-chk-rem").textContent = hostState.reminder_enabled ? "✓" : "";
     document.getElementById("ctx-chk-priv").textContent = isEffectiveMasked() ? "✓" : "";
     document.getElementById("ctx-chk-auto").textContent = hostState.autostart ? "✓" : "";
-    const names = isEn()
-      ? { dark: "Dark", light: "Light", auto: "System" }
-      : { dark: "深色", light: "浅色", auto: "跟随系统" };
-    document.getElementById("ctx-theme-val").textContent = names[hostState.glass_theme] || (isEn() ? "Dark" : "深色");
+    const themes = isEn()
+      ? { dark: "Dark", light: "Light", clear: "Clear", auto: "Auto" }
+      : { dark: "深色", light: "浅色", clear: "清透水滴", auto: "跟随系统" };
+    for (const option of themePicker.options) {
+      if (option.text !== themes[option.value]) option.text = themes[option.value];
+    }
+    themePicker.value = hostState.glass_theme;
   }
 
   function applyStaticI18n() {
-    document.documentElement.lang = isEn() ? "en" : "zh-CN";
     document.getElementById("brand-title").textContent = tr("每日运动", "Daily Health");
     document.getElementById("compact-timer-title").textContent = tr("久坐起身", "Stand-Up Timer");
     document.getElementById("btn-open-excel-label").textContent = tr("表格 ↗", "Excel ↗");
@@ -666,10 +500,9 @@
     setTitle("btn-privacy", "展开态隐私遮罩开关（收起或重启自动重新遮罩）", "Toggle privacy mask (auto-relocks on collapse or restart)");
     setTitle("btn-open-excel", "用 Excel 打开原表", "Open Excel workbook");
     setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
-    setTitle("btn-theme", "切换深色 / 浅色玻璃", "Switch Dark / Light Glass");
+    setTitle("btn-theme", "切换深色 / 浅色 / 清透水滴", "Switch Dark / Light / Clear");
     setTitle("btn-refresh", "刷新表格与壁纸 (F5)", "Refresh workbook & wallpaper (F5)");
     setTitle("btn-mode", "展开 / 收起详细视图", "Expand / collapse view");
-    setTitle("btn-close", "退出小组件", "Quit widget");
     setTitle("btn-compact-done", "点击打卡 / 取消完成", "Toggle workout completion");
     setTitle("compact-pelvic-row", "点击 +1（满目标自动清零）", "Click to increment (+1)");
     const tabMap = isEn()
@@ -682,33 +515,19 @@
 
   // ---- Apply State ----
   function applyState(forceFullTab = false) {
-    document.documentElement.dataset.theme = hostState.effective_theme || "dark";
-    document.documentElement.dataset.mode = hostState.mode || "compact";
-    if (hostState.wallpaper) applyWallpaperSync(hostState.wallpaper);
-
+    syncContextMenuLabels();
+    if (!CardUI.applyShell(hostState, isEffectiveMasked()) && !forceFullTab) {
+      if (activeTab === "settings" && hostState.mode === "expanded") renderExpandedTab();
+      renderTrackerOnly();
+      return;
+    }
     const privBtn = document.getElementById("btn-privacy");
     const privLbl = document.getElementById("btn-privacy-label");
     const masked = isEffectiveMasked();
     privBtn.classList.toggle("unlocked", !masked);
     privLbl.textContent = masked ? tr("隐私遮罩", "Privacy On") : tr("已显全部", "Unlocked");
 
-    const dot = document.getElementById("status-dot");
-    const refIcon = document.getElementById("icon-refresh");
-    dot.classList.toggle("syncing", !!hostState.refreshing);
-    dot.classList.toggle("reminding", trackerState.phase === "reminding");
-    refIcon.classList.toggle("spin", !!hostState.refreshing);
-
-    const modeIcon = document.getElementById("icon-expand");
-    if (hostState.mode === "expanded") {
-      modeIcon.innerHTML =
-        `<path d="M11 9H14.5V5.5M9 11H5.5V14.5M14.8 5.2L11 9M5.2 14.8L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-    } else {
-      modeIcon.innerHTML =
-        `<path d="M12 4.5H15.5V8M8 15.5H4.5V12M15.3 4.7L11 9M4.7 15.3L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-    }
-
     applyStaticI18n();
-    syncContextMenuLabels();
     renderData(forceFullTab);
   }
 
@@ -1125,10 +944,43 @@
     if (forceFullTab || !isUserEditing()) {
       renderExpandedTab();
     }
-    renderTrackerOnly();
   }
 
+  const tabScroll = new Map();
   function renderExpandedTab() {
+    const body = document.getElementById("exp-tab-body");
+    const key = activeTab === "exercises" ? activeTab + exFilter : activeTab;
+    if (body.dataset.tab) tabScroll.set(body.dataset.tab, body.scrollTop);
+    body.dataset.tab = key;
+    fillTab();
+    body.scrollTop = tabScroll.get(key) || 0;
+  }
+
+  // A delayed write must not close a different row opened in the meantime.
+  async function saveEditor(button, save, success) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const result = await save();
+      if (!result?.ok) {
+        showToast(result?.error || tr("写回失败", "Write-back failed"), 3500);
+        return;
+      }
+      if (button.isConnected) {
+        editingScheduleRow = editingConditionRow = editingBaseVersion = null;
+        // If the worker already delivered the result, only the editor needs closing.
+        if (!result.data || result.data.data_seq <= lastDataSeq) renderExpandedTab();
+      }
+      if (result.data) window.onHealthData(result.data);
+      showToast(success);
+    } catch {
+      showToast(tr("写回失败", "Write-back failed"), 3500);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function fillTab() {
     const toolsWrap = document.getElementById("exp-tab-tools");
     const body = document.getElementById("exp-tab-body");
     if (!body) return;
@@ -1237,24 +1089,15 @@
         const dur = document.getElementById("ed-dur").value;
         const note = document.getElementById("ed-note").value;
         const done = document.getElementById("ed-done").checked;
-        const res = await api()?.update_schedule_row(
+        await saveEditor(ev.currentTarget, () => api()?.update_schedule_row(
           editingScheduleRow, plan, dur, note, done, editingBaseVersion, dk
-        );
-        if (res && !res.ok) {
-          showToast(res.error || tr("写回失败", "Write-back failed"), 3500);
-        } else {
-          editingScheduleRow = null;
-          editingBaseVersion = null;
-          if (res?.data) window.onHealthData(res.data);
-          showToast(tr("已安全写回 Excel ✓", "Saved safely to Excel ✓"));
-          renderExpandedTab();
-        }
+        ), tr("已安全写回 Excel ✓", "Saved safely to Excel ✓"));
       });
 
       if (!schedulePositioned && editingScheduleRow === null) {
         const todayEl = body.querySelector(".sched-row.today");
         if (todayEl) schedulePositioned = true;
-        if (todayEl) requestAnimationFrame(() => todayEl.scrollIntoView({ block: "center" }));
+        if (todayEl) requestAnimationFrame(() => { if (todayEl.isConnected) todayEl.scrollIntoView({ block: "center" }); });
       }
       return;
     }
@@ -1267,14 +1110,25 @@
         ["all", tr("全部动作", "All Moves")],
         ["avoid", tr("现在避免", "Avoid")],
       ];
-      toolsWrap.innerHTML = `
-        <div class="segmented">
-          ${filters.map(([k, lbl]) => `<button class="seg-btn ${exFilter === k ? "active" : ""}" data-exf="${k}">${escapeHtml(lbl)}</button>`).join("")}
-        </div>
-      `;
-      toolsWrap.querySelectorAll("[data-exf]").forEach((b) => {
-        b.addEventListener("click", () => { exFilter = b.dataset.exf; renderExpandedTab(); });
-      });
+      if (!toolsWrap.querySelector("[data-exf]")) {
+        toolsWrap.innerHTML = `
+          <div class="segmented">
+            ${filters.map(([k]) => `<button class="seg-btn" data-exf="${k}"></button>`).join("")}
+          </div>`;
+        toolsWrap.querySelectorAll("[data-exf]").forEach(b => {
+          b.addEventListener("click", () => {
+            if (exFilter === b.dataset.exf) return;
+            exFilter = b.dataset.exf;
+            renderExpandedTab();
+          });
+        });
+      }
+      for (const [key, label] of filters) {
+        const btn = toolsWrap.querySelector(`[data-exf="${key}"]`);
+        setText(btn, label);
+        btn.title = label;
+        btn.classList.toggle("active", key === exFilter);
+      }
 
       const parts = [];
       let hiddenExCount = 0;
@@ -1332,13 +1186,8 @@
       toolsWrap.innerHTML = masked
         ? `<button id="btn-unlock-cond" class="micro-pill">${tr("解锁私密项", "Unlock Masked")}</button>`
         : `<button id="btn-lock-cond" class="micro-pill">${tr("重新遮罩", "Relock Mask")}</button>`;
-      const togglePriv = async () => {
-        const st = await callStateAction((a) => a.toggle_privacy_mask());
-        if (st && st.privacy_mask) editingConditionRow = null;
-        renderExpandedTab();
-      };
-      document.getElementById("btn-unlock-cond")?.addEventListener("click", togglePriv);
-      document.getElementById("btn-lock-cond")?.addEventListener("click", togglePriv);
+      document.getElementById("btn-unlock-cond")?.addEventListener("click", togglePrivacy);
+      document.getElementById("btn-lock-cond")?.addEventListener("click", togglePrivacy);
 
       const conds = healthData.conditions || [];
       const sections = new Map();
@@ -1401,7 +1250,7 @@
       }
 
       body.innerHTML = htmlParts.join("");
-      document.getElementById("btn-reveal-inline")?.addEventListener("click", togglePriv);
+      document.getElementById("btn-reveal-inline")?.addEventListener("click", togglePrivacy);
       body.querySelectorAll("[data-edit-cond]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const row = Number(btn.dataset.editCond);
@@ -1423,29 +1272,38 @@
         const cname = ev.currentTarget.dataset.condName;
         const st = document.getElementById("ed-c-status").value;
         const act = document.getElementById("ed-c-action").value;
-        const res = await api()?.update_condition_row(
+        await saveEditor(ev.currentTarget, () => api()?.update_condition_row(
           editingConditionRow, st, act, editingBaseVersion, cname
-        );
-        if (res && !res.ok) showToast(res.error || tr("写回失败", "Write-back failed"), 3500);
-        else {
-          editingConditionRow = null;
-          editingBaseVersion = null;
-          if (res?.data) window.onHealthData(res.data);
-          showToast(tr("身体状况已写回 Excel ✓", "Body note saved to Excel ✓"));
-          renderExpandedTab();
-        }
+        ), tr("身体状况已写回 Excel ✓", "Body note saved to Excel ✓"));
       });
       return;
     }
 
     if (activeTab === "settings") {
       const focusId = document.activeElement?.id;
-      const settingsKey = JSON.stringify([hostState.language, hostState.reminder_enabled,
-        hostState.bgm_enabled, hostState.sound_enabled, hostState.bgm_preview, hostState.autostart,
-        hostState.work_minutes, hostState.break_minutes, hostState.snooze_minutes]);
+      const updateControls = () => {
+        const setToggle = (id, enabled, on, off) => {
+          const button = document.getElementById(id);
+          setClass(button, enabled ? "green-pill" : "micro-pill");
+          setText(button, enabled ? on : off);
+        };
+        setToggle("set-toggle-rem", hostState.reminder_enabled, tr("已开启", "Enabled"), tr("已暂停", "Paused"));
+        setToggle("set-toggle-auto", hostState.autostart, tr("开机自启：开", "Autostart: On"), tr("开机自启：关", "Autostart: Off"));
+        for (const [key] of audioOptions()) {
+          setToggle("set-" + key, hostState[key + "_enabled"], tr("已开启", "On"), tr("已关闭", "Off"));
+        }
+        setText(document.getElementById("preview-bgm"),
+          hostState.bgm_preview ? tr("停止 BGM", "Stop BGM") : tr("试听 BGM", "Test BGM"));
+        const picker = document.getElementById("set-theme");
+        if (picker.value !== hostState.glass_theme) picker.value = hostState.glass_theme;
+        for (const key of ["work", "break", "snooze"]) {
+          const input = document.getElementById("set-" + key + "-min");
+          const value = intervalDraft[input.id] ?? hostState[key + "_minutes"];
+          if (input.value !== String(value)) input.value = value;
+        }
+      };
       const current = document.getElementById("set-work-min");
-      if (current?.dataset.settingsKey === settingsKey) return;
-      const scroll = body.scrollTop;
+      if (current?.dataset.language === hostState.language) return updateControls();
       toolsWrap.innerHTML = `<button id="btn-open-folder" class="micro-pill">${tr("打开数据文件夹", "Open Data Folder")}</button>`;
       document.getElementById("btn-open-folder")?.addEventListener("click", () => api()?.open_data_folder());
 
@@ -1455,24 +1313,22 @@
             <div class="cond-name">${tr("久坐起身提醒", "Stand-Up Break Reminder")}</div>
             <div class="cond-action">${tr("监测 Windows 键鼠活跃度与锁屏状态，离座或锁屏满休息时长自动清零", "Tracks keyboard/mouse activity & lock screen; auto-resets when away for a full break")}</div>
           </div>
-          <button id="set-toggle-rem" class="${hostState.reminder_enabled ? "green-pill" : "micro-pill"}">
-            ${hostState.reminder_enabled ? tr("已开启", "Enabled") : tr("已暂停", "Paused")}
-          </button>
+          <button id="set-toggle-rem"></button>
         </div>
 
         ${audioOptions().map(([key, label]) => `
           <div class="setting-row">
             <span class="cond-name">${label}</span>
             <div class="btn-group">
-              <button class="micro-pill" id="preview-${key}">${key === "sound"
-                ? tr("试听提示音", "Test Sound")
-                : hostState.bgm_preview ? tr("停止 BGM", "Stop BGM") : tr("试听 BGM", "Test BGM")}</button>
-              <button id="set-${key}" class="${hostState[key + "_enabled"] ? "green-pill" : "micro-pill"}">
-                ${hostState[key + "_enabled"] ? tr("已开启", "On") : tr("已关闭", "Off")}
-              </button>
+              <button class="micro-pill" id="preview-${key}">${key === "sound" ? tr("试听提示音", "Test Sound") : ""}</button>
+              <button id="set-${key}"></button>
             </div>
           </div>`).join("")}
 
+        <div class="setting-row">
+          <label class="cond-name" for="set-theme">${tr("玻璃主题", "Glass Theme")}</label>
+          <select class="theme-picker" id="set-theme"></select>
+        </div>
         <div class="settings-grid">
           <div class="setting-card">
             <label for="set-work-min">${tr("连续用电脑（10–120 分钟）", "Active work (10–120 min)")}</label>
@@ -1495,20 +1351,23 @@
           </div>
           <div class="btn-group">
             <button id="set-toggle-lang" class="micro-pill">${isEn() ? "Language: EN" : "语言：中文"}</button>
-            <button id="set-toggle-auto" class="${hostState.autostart ? "green-pill" : "micro-pill"}">
-              ${hostState.autostart ? tr("开机自启：开", "Autostart: On") : tr("开机自启：关", "Autostart: Off")}
-            </button>
+            <button id="set-toggle-auto"></button>
           </div>
         </div>
       `;
 
-      document.getElementById("set-work-min").dataset.settingsKey = settingsKey;
+      const picker = document.getElementById("set-theme");
+      for (const option of themePicker.options) picker.add(option.cloneNode(true));
+      picker.addEventListener("change", () => {
+        const theme = picker.value;
+        callStateAction(a => a.set_glass_theme(theme));
+      });
+      document.getElementById("set-work-min").dataset.language = hostState.language;
+      updateControls();
       for (const input of body.querySelectorAll('input[type="number"]')) {
-        if (input.id in intervalDraft) input.value = intervalDraft[input.id];
         input.addEventListener("input", () => { intervalDraft[input.id] = input.value; });
         if (input.id === focusId) input.focus({ preventScroll: true });
       }
-      body.scrollTop = scroll;
       for (const [key] of audioOptions()) {
         document.getElementById("set-" + key).onclick = () =>
           callStateAction(a => a.toggle_audio(key + "_enabled"));
@@ -1537,12 +1396,14 @@
           showToast(tr("请输入有效范围：工作 10–120 分，休息/延后 1–30 分", "Valid range: work 10–120m, break/snooze 1–30m"), 3200);
           return;
         }
+        const submitted = { ...intervalDraft };
         const st = await callStateAction((a) => a.update_reminder_intervals(w, b, s));
         if (st) {
-          for (const key of Object.keys(intervalDraft)) delete intervalDraft[key];
-          document.getElementById("set-work-min")?.removeAttribute("data-settings-key");
+          for (const [key, value] of Object.entries(submitted)) {
+            if (intervalDraft[key] === value) delete intervalDraft[key];
+          }
           showToast(tr(`已保存：每 ${st.work_minutes} 分钟提醒站立 ${st.break_minutes} 分钟`, `Saved: ${st.work_minutes}m work -> ${st.break_minutes}m break`));
-          renderExpandedTab();
+          if (activeTab === "settings") renderExpandedTab();
         }
       });
     }
@@ -1551,7 +1412,6 @@
   // ---- Host Callbacks ----
   window.onHostError = showToast;
   window.onWallpaperSync = (wp) => applyWallpaperSync(wp);
-  window.onWidgetBlur = () => closeContextMenu();
   window.onHostState = (state) => {
     if (!state) return;
     if (isModeMorphing) {
@@ -1564,10 +1424,10 @@
     if (m.updated) applyState(m.relocked);
   };
   window.onHealthData = (data) => {
-    if (!data || data.data_seq < Math.max(lastDataSeq, pendingHealthData?.data_seq || 0)) return;
+    if (!data || (data.data_seq && data.data_seq <= Math.max(lastDataSeq, pendingHealthData?.data_seq || 0))) return;
     if (isModeMorphing) { pendingHealthData = data; return; }
     if (isEffectiveMasked() && data.privacy_mask === false) return;
-    lastDataSeq = data.data_seq;
+    lastDataSeq = data.data_seq || lastDataSeq;
     const changed = healthData && data.file_version && healthData.file_version && data.file_version !== healthData.file_version;
     healthData = data;
     if (changed && isUserEditing() && (editingScheduleRow !== null || editingConditionRow !== null)) {
@@ -1576,7 +1436,7 @@
     renderData(false);
   };
   window.onTrackerUpdate = (t) => {
-    if (!t) return;
+    if (!t || (t.tracker_seq && t.tracker_seq <= trackerState.tracker_seq)) return;
     trackerState = Object.assign({}, trackerState, t);
     if (!ctxMenu.hidden) syncContextMenuLabels();
     const preview = document.getElementById("preview-bgm");
@@ -1591,7 +1451,7 @@
       const payload = await a.get_initial_payload();
       if (payload?.state) mergeHostState(payload.state);
       if (payload?.data) window.onHealthData(payload.data);
-      if (payload?.tracker) trackerState = Object.assign({}, trackerState, payload.tracker);
+      if (payload?.tracker) window.onTrackerUpdate(payload.tracker);
       applyState(true);
     } catch (err) {
       console.error("Bootstrap error:", err);

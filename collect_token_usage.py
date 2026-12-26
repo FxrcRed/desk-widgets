@@ -300,7 +300,13 @@ def _parse_claude_file(path):
     return dict(days), dict(models), len(all_recs), True
 
 
-def collect_claude(claude_dir, cache=None):
+def _check_cancelled(stop_event):
+    # Never merge a partial scan into the archive when Desk Widgets exits.
+    if stop_event is not None and stop_event.is_set():
+        raise InterruptedError("Token scan stopped")
+
+
+def collect_claude(claude_dir, cache=None, stop_event=None):
     days = defaultdict(empty_bucket)
     models = defaultdict(int)
     files_cnt = 0
@@ -315,6 +321,7 @@ def collect_claude(claude_dir, cache=None):
 
     for root, _, files in os.walk(projects_dir):
         for fn in files:
+            _check_cancelled(stop_event)
             if not fn.endswith(".jsonl"):
                 continue
             files_cnt += 1
@@ -412,7 +419,7 @@ def _parse_codex_jsonl_file(rpath, fallback_ts=None):
     return dict(days), tot_added, cur_model, found, True
 
 
-def collect_codex(codex_dir, cache=None):
+def collect_codex(codex_dir, cache=None, stop_event=None):
     days = defaultdict(empty_bucket)
     models = defaultdict(int)
     total_threads = 0
@@ -460,6 +467,7 @@ def collect_codex(codex_dir, cache=None):
         codex_root_norm = norm_path(codex_dir)
         total_threads = len(rows)
         for _, rpath, created_at, updated_at, tok, model in rows:
+            _check_cancelled(stop_event)
             tok = _safe_int(tok)
             m = str(model) if model else "unknown"
             if tok > 0:
@@ -494,6 +502,7 @@ def collect_codex(codex_dir, cache=None):
             continue
         for root, _, files in os.walk(sub_dir):
             for fn in files:
+                _check_cancelled(stop_event)
                 if not fn.endswith(".jsonl"):
                     continue
                 p = norm_path(os.path.join(root, fn))
@@ -554,7 +563,7 @@ def _parse_antigravity_file(path):
     return dict(days), dict(models), steps, True
 
 
-def collect_antigravity(brain_dir, cache=None):
+def collect_antigravity(brain_dir, cache=None, stop_event=None):
     days = defaultdict(empty_bucket)
     models = defaultdict(int)
     convs = 0
@@ -566,6 +575,7 @@ def collect_antigravity(brain_dir, cache=None):
     seen_paths = set()
 
     for entry in os.listdir(brain_dir):
+        _check_cancelled(stop_event)
         p = os.path.join(brain_dir, entry, ".system_generated", "logs", "transcript.jsonl")
         if not os.path.isfile(p):
             continue
@@ -657,7 +667,7 @@ def _parse_deepseek_session_file(path):
     return dict(days), dict(models), calls, session_id, True
 
 
-def collect_deepseek(dsh_dir, cache=None):
+def collect_deepseek(dsh_dir, cache=None, stop_event=None):
     days = defaultdict(empty_bucket)
     models = defaultdict(int)
     sessions_cnt = 0
@@ -673,6 +683,7 @@ def collect_deepseek(dsh_dir, cache=None):
     sessions_root = os.path.join(dsh_dir, "sessions")
     if os.path.isdir(sessions_root):
         for root, _, files in os.walk(sessions_root):
+            _check_cancelled(stop_event)
             # Prefer .v4.jsonl.zstd over plain .jsonl if both exist in same session folder
             picked = None
             for fn in sorted(files):
@@ -715,6 +726,7 @@ def collect_deepseek(dsh_dir, cache=None):
     proj_dir = os.path.join(dsh_dir, "storages", "session_projcache", "sessions")
     if os.path.isdir(proj_dir):
         for fn in os.listdir(proj_dir):
+            _check_cancelled(stop_event)
             if not fn.endswith(".json"):
                 continue
             sid = fn[:-5]
@@ -1578,20 +1590,23 @@ def write_dashboard_html(data):
 class IncrementalTokenCollector:
     """Thread-safe incremental token collector reusing file mtime+size cache."""
 
-    def __init__(self):
+    def __init__(self, stop_event=None):
+        self._stop_event = stop_event
         self._cache = {}
         self._lock = threading.Lock()
 
     def collect(self, write_html=True):
         with self._lock:
+            _check_cancelled(self._stop_event)
             home = os.path.expanduser("~")
-            cc_days, cc_models, cc_meta = collect_claude(os.path.join(home, ".claude"), self._cache)
-            cx_days, cx_models, cx_meta = collect_codex(os.path.join(home, ".codex"), self._cache)
+            cc_days, cc_models, cc_meta = collect_claude(os.path.join(home, ".claude"), self._cache, self._stop_event)
+            cx_days, cx_models, cx_meta = collect_codex(os.path.join(home, ".codex"), self._cache, self._stop_event)
             ag_days, ag_models, ag_meta = collect_antigravity(
-                os.path.join(home, ".gemini", "antigravity", "brain"), self._cache
+                os.path.join(home, ".gemini", "antigravity", "brain"), self._cache, self._stop_event
             )
-            dsh_days, dsh_models, dsh_meta = collect_deepseek(os.path.join(home, ".dsh"), self._cache)
+            dsh_days, dsh_models, dsh_meta = collect_deepseek(os.path.join(home, ".dsh"), self._cache, self._stop_event)
 
+            _check_cancelled(self._stop_event)
             archive = merge_archive(
                 {"cc": cc_days, "cx": cx_days, "ag": ag_days, "dsh": dsh_days},
                 {"cc": cc_models, "cx": cx_models, "ag": ag_models, "dsh": dsh_models},

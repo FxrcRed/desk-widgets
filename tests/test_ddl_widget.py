@@ -170,6 +170,23 @@ class TestDdlWidget(unittest.TestCase):
             self.assertEqual(res_muted["attention_count"], 0)
             self.assertEqual(res_muted["tone"], "ok")
 
+            # Supplemental docs/ deadline scan (timezone qualifier + EN month date) without doc-bloat alarm
+            docs_dir = local_repo / "docs"
+            docs_dir.mkdir()
+            (docs_dir / "Submission_Checklist.md").write_text(
+                "- **截止时间**：美东时间 **2027-01-31 23:59 ET**\n"
+                "- **Deadline**: Feb 14, 2027\n"
+                "- 示例 DDL: 2027-02-20\n"
+                + "\n".join(f"- item {i}" for i in range(130)),
+                encoding="utf-8",
+            )
+            res2 = ps.scan_projects(root, today=ref, aliases={})
+            local_ddls = [d for d in res2["auto_ddls"] if d["project"] == "local-sketch"]
+            self.assertEqual([d["due_date"] for d in local_ddls], ["2027-01-31", "2027-02-14"])
+            self.assertIn("23:59 ET", local_ddls[0]["note"])
+            local_proj = next(p for p in res2["projects"] if p["project"] == "local-sketch")
+            self.assertFalse(local_proj["needs_slim"])
+
 
 if __name__ == "__main__":
     unittest.main()

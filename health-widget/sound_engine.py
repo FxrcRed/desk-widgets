@@ -148,6 +148,10 @@ class SoundEngine:
             if not self._closed:
                 self._closed = True
                 self._commands.put(("quit", None))
+                try:
+                    self._play(None, 0)
+                except (OSError, RuntimeError) as exc:
+                    self._report_error(f"stop chime failed: {exc}")
         self._thread.join()
 
     def _run(self):

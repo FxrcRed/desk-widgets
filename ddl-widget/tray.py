@@ -85,6 +85,12 @@ class WidgetTray:
                         radio=True,
                     ),
                     pystray.MenuItem(
+                        lambda item: self._t("清透水滴", "Clear"),
+                        lambda icon, item: c.set_glass_theme("clear"),
+                        checked=lambda item: c.config.get("glass_theme") == "clear",
+                        radio=True,
+                    ),
+                    pystray.MenuItem(
                         lambda item: self._t("跟随系统", "Follow System"),
                         lambda icon, item: c.set_glass_theme("auto"),
                         checked=lambda item: c.config.get("glass_theme") == "auto",

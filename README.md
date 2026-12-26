@@ -22,9 +22,9 @@
 
 ## Included Widgets
 
-All three widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-aliased corners, per-monitor pixel-aligned desktop wallpaper blur, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, **Dark / Light / Auto** themes, **English by default** with live **EN / 中文** switching, and verified Windows auto-start.
+All three widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-aliased corners, event-driven WebGL2 wallpaper refraction with a local CSS blur fallback, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, **Dark / Light / Clear / Auto** themes, **English by default** with live **EN / 中文** switching, and shared Windows auto-start.
 
-- **Fixed Compact Startup & Non-Overlapping Expansion** — Every widget always starts compact at its saved desktop coordinates (auto-stacking below existing cards). Expanding never overwrites compact positions, detects companion widgets' live windows (or saved config fallbacks) to open with zero overlap inside the active monitor work area, and collapses strictly back to the original compact anchor.
+- **Fixed Compact Startup & Non-Overlapping Expansion** — Every widget always starts compact at its saved desktop coordinates (auto-stacking below existing cards). Expanding never overwrites compact positions, detects companion widgets' live windows (or saved config fallbacks) to minimize overlap inside the active monitor work area, and collapses strictly back to the original compact anchor.
 
 ### 1. AI Token Widget (Root Directory)
 - **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
@@ -65,18 +65,25 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-- **Launch AI Token Widget**: Double-click `launch_widget.vbs` or `start_widget.bat` (debug: `python widget_app.py`)
-- **Launch Daily Health & Stand-Up Widget**: Double-click `health-widget\launch_widget.vbs` or `health-widget\start_widget.bat` (debug: `python health-widget\widget_app.py`)
-- **Launch DDL & Project Alerts Widget**: Double-click `ddl-widget\launch_widget.vbs` or `ddl-widget\start_widget.bat` (debug: `python ddl-widget\widget_app.py`)
-- **Run Offline Regression Tests**: `python -B -m unittest discover -s tests -v`
+Double-click **`launch_desk_widgets.vbs`** or **`start_desk_widgets.bat`**, or run `python desk_widgets.py`. The original root launchers open the same app. Close any standalone copies before switching.
+
+All three cards and the reminder share one Python process, one WebView2 cache and one **Desk Widgets** tray icon. Use **Visible Widgets** to hide or restore individual cards. Hiding Health also hides its popup. Quitting from any card exits the suite. Enabling **Launch at Startup** replaces the three legacy Run entries with `DeskWidgets`.
+
+- Run offline regression tests with Node.js available for JS syntax checks using `python -B -m unittest discover -s tests -v`.
+- Run `python tests/glass_smoke.py` for the isolated four-window WebView2 check. It uses a synthetic wallpaper and its own temporary profile.
 
 > Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`, `HEALTH_GLASS_WORK_SEC`, `HEALTH_GLASS_BREAK_SEC`, `HEALTH_GLASS_SNOOZE_SEC`, `DDL_GLASS_PROJECTS_ROOT`.
 
+The app saves visibility, the shared glass theme and the tray language in `desk_widgets_config.json`. The initial theme comes from AI Token. Each card saves its own language in `widget_config.json`. Use **Tray Language** for the tray or **Language** under a card for that card. The reminder follows Daily Health. Set `projects_root` in the DDL config and use `ddl-widget/project_aliases.json` for local labels.
+
+Optional `health-widget/local_overrides.json` accepts `excel_path`, `backups_dir`, `state_path` and a `privacy_keywords` list. Relative paths resolve beside that file. The Excel environment variable takes precedence and environment keywords are additive. The optional `clinic_exclusions` list skips exact department matches without disabling keyword masking. Restart to reload overrides. Keep custom state files outside the repository or in ignored locations.
+
 ## Controls
 
+- **Glass Theme** in the tray, card menus and Health settings offers Dark, Light, Clear and Auto. Auto follows the Windows app theme. The top-bar button cycles Dark → Light → Clear.
 - **Drag top bar** to move · **Double-click top bar** to expand / collapse
 - **Drag edges or corners** to resize smoothly in 8 directions (compact min `228×240`)
-- **Right-click**, use the **system tray**, or open **Settings** / **`中文 / EN`** in expanded view to toggle language (defaults to **English**), **Dark / Light / Auto** glass theme, reminder sounds & break music (with audition), privacy mask, isolated popup preview, geometry reset, and Windows auto-start · **`F5`** to refresh
+- **Right-click**, use the **system tray**, or open **Settings** / **`中文 / EN`** in expanded view to toggle language (defaults to **English**), **Dark / Light / Clear / Auto** glass theme, reminder sounds & break music (with audition), privacy mask, isolated popup preview, geometry reset, and Windows auto-start · **`F5`** to refresh
 
 ## Privacy
 
@@ -84,7 +91,7 @@ Zero outbound HTTP requests, strict `connect-src 'none'` WebView2 CSP, read-only
 
 ## License
 
-MIT License — see [LICENSE](./LICENSE).
+MIT License — see [LICENSE](./LICENSE). The single-surface optics are adapted from [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass/tree/34a4e2a8af3003874159ad4a80c8674e771f8ef0) under its [MIT license](./desk_core/liquid_glass.LICENSE).
 
 ---
 

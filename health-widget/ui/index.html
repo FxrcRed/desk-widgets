@@ -9,10 +9,11 @@
   />
   <title>Daily Health</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="../../desk_core/liquid_glass.css" />
 </head>
 <body>
   <div id="glass-shell" class="glass-shell">
-    <!-- Pure GPU-composited optical layers matching AI Token Glass Widget -->
+    <!-- CSS fallback while the wallpaper loads or WebGL2 is unavailable -->
     <div id="glass-wallpaper" class="glass-wallpaper-layer" aria-hidden="true"></div>
     <div class="glass-tint-layer" aria-hidden="true"></div>
     <div class="glass-refract-layer" aria-hidden="true"></div>
@@ -53,7 +54,7 @@
           <button id="btn-lang" class="glass-pill-btn expanded-only" title="Switch language (EN / 中文)">
             <span id="btn-lang-label">中文</span>
           </button>
-          <button id="btn-theme" class="icon-btn expanded-only" title="切换深色 / 浅色玻璃">
+          <button id="btn-theme" class="icon-btn expanded-only" title="Dark / Light / Clear">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none">
               <circle cx="10" cy="10" r="6.2" stroke="currentColor" stroke-width="1.5"/>
               <path d="M10 3.8A6.2 6.2 0 0 1 10 16.2Z" fill="currentColor"/>
@@ -170,7 +171,12 @@
       <button class="ctx-item" data-action="toggle-bgm"><span id="ctx-lbl-bgm"></span><span id="ctx-chk-bgm" class="ctx-chk"></span></button>
       <div class="ctx-sep"></div>
       <button id="ctx-privacy-item" class="ctx-item expanded-only" data-action="toggle-privacy"><span id="ctx-lbl-priv">隐私遮罩</span><span id="ctx-chk-priv" class="ctx-chk"></span></button>
-      <button class="ctx-item" data-action="cycle-theme"><span id="ctx-lbl-theme">切换玻璃主题</span><span id="ctx-theme-val" class="ctx-k">深色</span></button>
+      <label class="ctx-item"><span id="ctx-lbl-theme">Glass Theme</span>
+        <select class="theme-picker" id="ctx-theme-val">
+          <option value="dark">Dark</option><option value="light">Light</option>
+          <option value="clear">Clear</option><option value="auto">Auto</option>
+        </select>
+      </label>
       <button class="ctx-item" data-action="cycle-lang"><span id="ctx-lbl-lang">语言 / Language</span><span id="ctx-lang-val" class="ctx-k">中文</span></button>
       <button class="ctx-item" data-action="open-excel"><span id="ctx-lbl-excel">打开 Excel 原表</span><span class="ctx-k">↗</span></button>
       <div class="ctx-sep"></div>
@@ -181,6 +187,8 @@
     </div>
   </div>
 
+  <script src="../../desk_core/liquid_glass.js"></script>
+  <script src="../../desk_core/card_ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

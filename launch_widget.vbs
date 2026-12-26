@@ -1,7 +1,7 @@
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
-appPath = fso.BuildPath(scriptDir, "widget_app.py")
+appPath = fso.BuildPath(scriptDir, "desk_widgets.py")
 
 pyw = ""
 venvPyw = fso.BuildPath(scriptDir, ".venv\Scripts\pythonw.exe")

@@ -66,7 +66,7 @@ DEFAULT_CONFIG = {
     "compact_height": 276,
     "expanded_width": 700,
     "expanded_height": 560,
-    "glass_theme": "dark",        # "dark" | "light" | "auto"
+    "glass_theme": "dark",        # "dark" | "light" | "clear" | "auto"
     "language": "en",             # "en" | "zh" (English by default, live switchable)
     "refresh_seconds": 120,
     "projects_root": "",          # Optional local projects folder override
@@ -105,7 +105,7 @@ class ConfigStore:
 
     def _sanitize_locked(self):
         self.data["mode"] = "compact"
-        if self.data.get("glass_theme") not in ("dark", "light", "auto"):
+        if self.data.get("glass_theme") not in ("dark", "light", "clear", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
             self.data["language"] = "en"
@@ -184,8 +184,8 @@ class ConfigStore:
             self._sanitize_locked()
         self.save()
 
-    def reset_geometry(self):
-        sx, sy = default_position_below_siblings()
+    def reset_geometry(self, *, use_sibling_config=True):
+        sx, sy = default_position_below_siblings() if use_sibling_config else (None, None)
         self.update(
             x=sx,
             y=sy,

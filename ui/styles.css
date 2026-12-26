@@ -27,13 +27,9 @@
     rgba(28, 30, 36, 0.24) 48%,
     rgba(255, 255, 255, 0.08) 100%
   );
-  --inset-bg: linear-gradient(
-    160deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(16, 18, 24, 0.24) 100%
-  );
+  --inset-bg: linear-gradient(160deg, rgba(255, 245, 232, 0.08), rgba(22, 18, 20, 0.15));
   --inset-border: rgba(255, 255, 255, 0.20);
-  --pill-bg: rgba(255, 255, 255, 0.13);
+  --pill-bg: rgba(255, 245, 232, 0.12);
   --pill-hover: rgba(255, 255, 255, 0.24);
   --seg-bg: rgba(255, 255, 255, 0.08);
   --pill-active-bg: rgba(255, 255, 255, 0.24);
@@ -72,22 +68,18 @@ html[data-theme="light"] {
     rgba(245, 246, 250, 0.26) 50%,
     rgba(255, 255, 255, 0.38) 100%
   );
-  --inset-bg: linear-gradient(
-    160deg,
-    rgba(255, 255, 255, 0.46) 0%,
-    rgba(242, 244, 248, 0.24) 100%
-  );
-  --inset-border: rgba(255, 255, 255, 0.76);
-  --pill-bg: rgba(255, 255, 255, 0.44);
-  --pill-hover: rgba(255, 255, 255, 0.72);
-  --seg-bg: rgba(255, 255, 255, 0.30);
-  --pill-active-bg: rgba(255, 255, 255, 0.84);
+  --inset-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.16));
+  --inset-border: rgba(255, 255, 255, 0.48);
+  --pill-bg: rgba(255, 255, 255, 0.22);
+  --pill-hover: rgba(255, 255, 255, 0.36);
+  --seg-bg: rgba(255, 255, 255, 0.16);
+  --pill-active-bg: rgba(255, 255, 255, 0.42);
   --seg-active-shadow: 0 1px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
   --fg: #1c1c1e;
   --fg-soft: rgba(28, 28, 30, 0.86);
   --muted: rgba(60, 60, 67, 0.70);
-  --text-shield: 0 1px 6px rgba(255, 255, 255, 0.72);
+  --text-shield: 0 1px 2px rgba(255, 255, 255, 0.58);
 
   --rim-top: rgba(255, 255, 255, 0.94);
   --rim-side: rgba(255, 255, 255, 0.64);
@@ -97,6 +89,19 @@ html[data-theme="light"] {
   --grid-line: rgba(60, 60, 67, 0.14);
   --ctx-bg: rgba(248, 248, 250, 0.90);
   --wp-fallback: rgba(236, 240, 248, 0.82);
+}
+
+html[data-theme="clear"] {
+  --fg: #ffffff;
+  --fg-soft: rgba(255, 255, 255, 0.96);
+  --muted: rgba(255, 255, 255, 0.91);
+  --text-shield: 0 1px 4px rgba(0, 0, 0, 0.42);
+  --pill-bg: rgba(16, 20, 28, 0.24);
+  --pill-hover: rgba(16, 20, 28, 0.38);
+  --inset-border: rgba(255, 255, 255, 0.24);
+  --inset-bg: var(--pill-bg);
+  --seg-bg: var(--pill-bg);
+  --pill-active-bg: rgba(255, 255, 255, 0.26);
 }
 
 * {
@@ -175,7 +180,7 @@ html, body {
 
 .glass-shell.gpu-in {
   transition:
-    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.22, 1.08, 0.36, 1),
     opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
   transform: translate3d(0, 0, 0) scale(1);
   opacity: 1;
@@ -398,7 +403,7 @@ html[data-mode="compact"] .top-actions:focus-within {
   padding: 0 6px;
   font-size: var(--fs-sub);
   font-weight: 400;
-  transition: background 140ms ease, transform 120ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .icon-btn {
   width: 25px;
@@ -414,9 +419,7 @@ html[data-mode="compact"] .top-actions:focus-within {
   background: var(--pill-hover);
   color: var(--fg);
 }
-.icon-btn:active, .glass-pill-btn:active {
-  transform: scale(0.93);
-}
+.icon-btn:active, .glass-pill-btn:active { opacity: 0.82; }
 .icon-btn.close-btn:hover {
   background: rgba(255, 69, 58, 0.34);
   border-color: rgba(255, 69, 58, 0.52);
@@ -732,7 +735,7 @@ html[data-mode="expanded"] .compact-view {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: all 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .seg-btn:hover:not(.active) {
   color: var(--fg);
@@ -741,7 +744,6 @@ html[data-mode="expanded"] .compact-view {
 .seg-btn.active {
   background: var(--pill-active-bg);
   color: var(--fg);
-  font-weight: 700;
   box-shadow: var(--seg-active-shadow);
 }
 
@@ -954,4 +956,11 @@ html[data-mode="compact"] .ctx-item {
 }
 html[data-mode="compact"] .ctx-sep {
   margin: 2px 6px;
+}
+
+#exp-range-group .seg-btn { width: 42px; }
+#exp-src-group [data-src="all"] { width: 42px; }
+html[data-mode="compact"] .scope-pill {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

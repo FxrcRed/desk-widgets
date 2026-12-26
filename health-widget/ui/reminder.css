@@ -14,7 +14,7 @@
   --fg-soft: rgba(255, 255, 255, 0.90);
   --muted: rgba(242, 244, 252, 0.84);
   --text-shield: 0 0.5px 1.5px rgba(0, 0, 0, 0.22);
-  --pill-bg: rgba(255, 255, 255, 0.14);
+  --pill-bg: rgba(255, 245, 232, 0.12);
   --pill-hover: rgba(255, 255, 255, 0.26);
   --border: rgba(255, 255, 255, 0.24);
   --rim-top: rgba(255, 255, 255, 0.68);
@@ -37,14 +37,25 @@ html[data-theme="light"] {
   --fg: #1c1c1e;
   --fg-soft: rgba(28, 28, 30, 0.86);
   --muted: rgba(60, 60, 67, 0.74);
-  --text-shield: 0 1px 6px rgba(255, 255, 255, 0.72);
-  --pill-bg: rgba(255, 255, 255, 0.46);
-  --pill-hover: rgba(255, 255, 255, 0.74);
-  --border: rgba(255, 255, 255, 0.76);
+  --text-shield: 0 1px 2px rgba(255, 255, 255, 0.58);
+  --pill-bg: rgba(255, 255, 255, 0.22);
+  --pill-hover: rgba(255, 255, 255, 0.36);
+  --border: rgba(255, 255, 255, 0.48);
   --rim-top: rgba(255, 255, 255, 0.94);
   --rim-side: rgba(255, 255, 255, 0.64);
   --rim-bottom: rgba(255, 255, 255, 0.52);
   --track: rgba(60, 60, 67, 0.14);
+}
+
+html[data-theme="clear"] {
+  --fg: #ffffff;
+  --fg-soft: rgba(255, 255, 255, 0.96);
+  --muted: rgba(255, 255, 255, 0.91);
+  --text-shield: 0 1px 4px rgba(0, 0, 0, 0.42);
+  --pill-bg: rgba(16, 20, 28, 0.24);
+  --pill-hover: rgba(16, 20, 28, 0.38);
+  --inset-border: rgba(255, 255, 255, 0.24);
+  --border: var(--inset-border);
 }
 
 * {
@@ -234,11 +245,11 @@ html[data-theme="light"] .rem-fill {
   font-weight: 400;
   cursor: pointer;
   font-family: inherit;
-  transition: background 120ms ease, transform 100ms ease, color 120ms ease;
+  transition: background 120ms ease, color 120ms ease;
   outline: none;
 }
 .rem-btn:hover { background: var(--pill-hover); color: var(--fg); }
-.rem-btn:active { transform: scale(0.96); }
+.rem-btn:active { opacity: 0.82; }
 .rem-btn.primary {
   background: rgba(48, 209, 88, 0.44);
   border-color: rgba(48, 209, 88, 0.78);

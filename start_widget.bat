@@ -15,6 +15,6 @@ for %%v in (Python314 Python313 Python312 Python311) do (
     goto :launch
   )
 )
-set "PYW=pyw"
+set "PYW=pythonw"
 :launch
-start "" "%PYW%" "%~dp0widget_app.py"
+start "" "%PYW%" "%~dp0desk_widgets.py"

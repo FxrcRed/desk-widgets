@@ -1,4 +1,3 @@
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -7,13 +6,25 @@ import time
 
 import webview
 
-from activity_tracker import ActivityTracker
-from config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES, token_compact_rect
-from health_store import HealthDataStore, frontend_data
-from sound_engine import SoundEngine
-from tray import WidgetTray
-from wallpaper_blur import WallpaperBlurCache
-import win32_glass as wg
+if __package__:
+    from .activity_tracker import ActivityTracker
+    from .config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES, token_compact_rect
+    from .health_store import HealthDataStore, frontend_data
+    from .sound_engine import SoundEngine
+    from .tray import WidgetTray
+    from desk_core.wallpaper_blur import WallpaperBlurCache
+    from desk_core import win32_glass as wg
+else:
+    from activity_tracker import ActivityTracker
+    from config_store import APP_DIR, ConfigStore, MAX_SIZES, MIN_SIZES, token_compact_rect
+    from health_store import HealthDataStore, frontend_data
+    from sound_engine import SoundEngine
+    from tray import WidgetTray
+    from wallpaper_blur import WallpaperBlurCache
+    import win32_glass as wg
+
+from desk_core.controller import CardRuntime
+from desk_core.js_worker import _CoalescingJsWorker
 
 UI_DIR = os.path.join(APP_DIR, "ui")
 UI_INDEX_PATH = os.path.join(UI_DIR, "index.html")
@@ -50,87 +61,20 @@ def _log_error(msg: str):
         pass
 
 
-def _attach_desktop_bottom_hook(form):
-    """Subclass WinForms HWND to intercept WM_WINDOWPOSCHANGING and lock Z-order to HWND_BOTTOM."""
-    import System.Windows.Forms as WinForms
-
-    class DesktopBottomHook(WinForms.NativeWindow):
-        def WndProc(self, m):
-            if m.Msg == wg.WM_WINDOWPOSCHANGING:
-                try:
-                    ptr = int(m.LParam.ToInt64())
-                    if ptr:
-                        wp = ctypes.cast(ptr, ctypes.POINTER(wg.WINDOWPOS)).contents
-                        wp.hwndInsertAfter = wg.HWND_BOTTOM
-                        wp.flags = wp.flags & (~wg.SWP_NOZORDER)
-                except Exception:
-                    pass
-            super().WndProc(m)
-
-    hook = DesktopBottomHook()
-    hook.AssignHandle(form.Handle)
-    return hook
-
-
-class _CoalescingJsWorker:
-    """Isolated per-window JS push thread that coalesces keyed updates so stale ticks never pile up."""
-
-    def __init__(self, name: str, get_window_fn, stop_event: threading.Event):
-        self._get_window = get_window_fn
-        self._stop_event = stop_event
-        self._cond = threading.Condition()
-        self._keyed = {}     # key -> script (overwrites older pending script for same key)
-        self._order = []     # FIFO of keys or (None, script) for non-coalesced calls
-        self._thread = threading.Thread(target=self._run, daemon=True, name=name)
-        self._thread.start()
-
-    def push(self, script: str, coalesce_key: str | None = None):
-        if self._stop_event.is_set():
-            return
-        with self._cond:
-            if coalesce_key is not None:
-                if coalesce_key not in self._keyed:
-                    self._order.append(("key", coalesce_key))
-                self._keyed[coalesce_key] = script
-            else:
-                self._order.append(("raw", script))
-            self._cond.notify()
-
-    def wake(self):
-        with self._cond:
-            self._cond.notify_all()
-
-    def _run(self):
-        while not self._stop_event.is_set():
-            script = None
-            with self._cond:
-                while not self._order and not self._stop_event.is_set():
-                    self._cond.wait(timeout=0.5)
-                if self._stop_event.is_set():
-                    break
-                kind, val = self._order.pop(0)
-                if kind == "key":
-                    script = self._keyed.pop(val, None)
-                else:
-                    script = val
-            if not script:
-                continue
-            win = self._get_window()
-            if win is not None and not self._stop_event.is_set():
-                try:
-                    win.evaluate_js(script)
-                except Exception:
-                    pass
-
-
 def reminder_rect(wa, scale):
     l, t, r, _ = wa
     pw, ph = round(REMINDER_LOGICAL_W * scale), round(REMINDER_LOGICAL_H * scale)
     return l + (r-l-pw)//2, t + round(16*scale), pw, ph
 
 
-class WidgetController:
-    def __init__(self, config: ConfigStore):
+class WidgetController(CardRuntime):
+    widget_id = "health"
+    native = wg
+    script_path = os.path.abspath(__file__)
+
+    def __init__(self, config: ConfigStore, *, host=None,
+                 manage_tray=True, manage_autostart=True):
+        self._init_runtime(host, manage_tray, manage_autostart)
         self.config = config
         self.mode = "compact"
         self._compact_rect = None
@@ -146,7 +90,6 @@ class WidgetController:
         self._bgm_preview = False
         self._bgm_playing = False
         self._privacy_mask = True
-        self._state_seq = 0
 
         self.store = HealthDataStore()
         self.wp_cache = WallpaperBlurCache(WALLPAPER_BLUR_PATH)
@@ -154,12 +97,9 @@ class WidgetController:
 
         self.window = None
         self.reminder_window = None
-        self.tray = None
         self.latest_data = None
         self._last_today_iso = ""
 
-        self._stop_event = threading.Event()
-        self._loaded_event = threading.Event()
         self._reminder_loaded_event = threading.Event()
         self._refresh_lock = threading.Lock()
         self._refresh_flag_lock = threading.Lock()
@@ -177,8 +117,6 @@ class WidgetController:
         self._reminder_should_show = False
 
         self._nav_handlers = []
-        self._cleanup_lock = threading.Lock()
-        self._cleaned_up = False
 
         self._drag_lock = threading.Lock()
         self._drag_ctx = None
@@ -195,6 +133,7 @@ class WidgetController:
             self._stop_event,
         )
 
+        self._js_workers = (self._main_js, self._rem_js)
         self.tracker = ActivityTracker(
             get_settings_fn=self.config.snapshot,
             on_state_change=self._on_tracker_tick,
@@ -242,14 +181,6 @@ class WidgetController:
             return wg.get_dpi_scale(h)
         return 1.0
 
-    def _effective_dark(self) -> bool:
-        pref = self.config.get("glass_theme", "dark")
-        if pref == "dark":
-            return True
-        if pref == "light":
-            return False
-        return wg.is_windows_dark_mode()
-
     def _get_privacy_mask(self) -> bool:
         with self._data_lock:
             if self.mode != "expanded":
@@ -275,6 +206,7 @@ class WidgetController:
         return {
             "ok": bool(self.wp_meta.get("ok")),
             "version": self.wp_meta.get("version", 0),
+            "dpr": scale,
             "screen_lw": round(sw / scale, 2),
             "screen_lh": round(sh / scale, 2),
             "win_lx": lx,
@@ -401,8 +333,10 @@ class WidgetController:
         def init_main_on_ui():
             import System.Windows.Forms as WinForms
 
+            if self._stop_event.is_set():
+                return
             try:
-                self._bottom_hook = _attach_desktop_bottom_hook(form)
+                self._bottom_hook = wg.attach_desktop_bottom_hook(form)
             except Exception as exc:
                 _log_error(f"Bottom hook attach failed: {exc}")
 
@@ -424,6 +358,8 @@ class WidgetController:
 
                         def _do_restore():
                             try:
+                                if self._stop_event.is_set() or (self.host and not self.host.is_widget_visible(self.widget_id)):
+                                    return
                                 if not form.IsDisposed and form.WindowState == WinForms.FormWindowState.Minimized:
                                     form.WindowState = WinForms.FormWindowState.Normal
                                     wg.pin_to_desktop_bottom(self._hwnd)
@@ -433,7 +369,7 @@ class WidgetController:
 
                         self._invoke_ui(_do_restore)
 
-                    threading.Thread(target=_recover, daemon=True).start()
+                    self._launch(_recover, "RestoreWindow")
                     return
                 if not self._suppress_geo_save and self._drag_ctx is None:
                     self._schedule_geometry_save()
@@ -447,7 +383,8 @@ class WidgetController:
                 self._schedule_geometry_save()
 
             def on_deactivate(sender, e):
-                wg.pin_to_desktop_bottom(self._hwnd)
+                if self._bottom_hook is None:
+                    wg.pin_to_desktop_bottom(self._hwnd)
                 self._push_main_js("window.onWidgetBlur && window.onWidgetBlur()")
 
             form.LocationChanged += on_location_changed
@@ -489,6 +426,8 @@ class WidgetController:
 
         self._invoke_ui(init_rem_on_ui, form=rem_form, async_call=False)
         self._reminder_loaded_event.wait(timeout=10.0)
+        if self._stop_event.is_set():
+            return
         self._invoke_ui(
             lambda: self._attach_navigation_guard(self._rem_form, REMINDER_INDEX_URI),
             form=self._rem_form,
@@ -510,9 +449,13 @@ class WidgetController:
         saved_x = self.config.get("x")
         saved_y = self.config.get("y")
         if saved_x is None or saved_y is None:
-            peer = token_compact_rect()
-            if peer:
-                saved_x, saved_y = peer[0], peer[1] + peer[3] + 14
+            if self.host:
+                wa = wg.get_monitor_work_area_for_window(self._hwnd)
+                saved_x, saved_y = self.host.default_position(self.widget_id, wa, scale)
+            else:
+                peer = token_compact_rect()
+                if peer:
+                    saved_x, saved_y = peer[0], peer[1] + peer[3] + 14
         if saved_x is None or saved_y is None:
             wa = wg.get_monitor_work_area_for_window(self._hwnd)
             wa_l, wa_t, wa_r, wa_b = wa
@@ -537,6 +480,8 @@ class WidgetController:
 
     def _schedule_geometry_save(self):
         with self._geo_lock:
+            if self._stop_event.is_set():
+                return
             if self._geo_timer is not None:
                 self._geo_timer.cancel()
             gen = self._mode_gen
@@ -648,8 +593,13 @@ class WidgetController:
                 y = bottom_edge - new_h
                 h = new_h
 
-        self._invoke_ui(lambda: wg.set_window_bounds(self._hwnd, x, y, w, h), async_call=False)
-        return self._get_wallpaper_alignment(x, y)
+        def apply_step():
+            # A queued move can reach the STA after release, reset or a mode switch.
+            if self._drag_ctx is ctx and self.mode == ctx["mode"] and (x, y, w, h) != wg.get_window_rect(self._hwnd):
+                wg.set_window_bounds(self._hwnd, x, y, w, h)
+
+        self._invoke_ui(apply_step, async_call=False)
+        return self._get_wallpaper_alignment()
 
     def end_pointer_op(self, seq=None):
         with self._drag_lock:
@@ -676,15 +626,14 @@ class WidgetController:
 
     # ---- State & Data Push ----
     def get_ui_state(self):
-        with self._data_lock:
-            self._state_seq += 1
-            seq = self._state_seq
+        seq = next(self._state_seq)
         snap = self.config.snapshot()
         snap["state_seq"] = seq
         snap["mode"] = self.mode
+        snap["unified"] = self.host is not None
         snap["bgm_preview"] = self._bgm_preview
         snap["privacy_mask"] = self._get_privacy_mask()
-        snap["effective_theme"] = "dark" if self._effective_dark() else "light"
+        snap["effective_theme"] = self._effective_theme()
         snap["autostart"] = self.is_autostart_enabled()
         snap["refreshing"] = self._is_refreshing
         snap["wallpaper"] = self._get_wallpaper_alignment()
@@ -723,15 +672,17 @@ class WidgetController:
         return {
             "ok": bool(self.wp_meta.get("ok")),
             "version": self.wp_meta.get("version", 0),
+            "dpr": scale,
             "screen_lw": round(sw / scale, 2),
             "screen_lh": round(sh / scale, 2),
             "win_lx": lx,
             "win_ly": ly,
         }
 
-    def _push_reminder_state(self, tracker_snap=None):
-        t = dict(tracker_snap) if tracker_snap is not None else self.tracker.snapshot()
-        t["effective_theme"] = "dark" if self._effective_dark() else "light"
+    def _push_reminder_state(self):
+        # A tick may have been captured before a language change, including its localized tip.
+        t = self.tracker.snapshot()
+        t["effective_theme"] = self._effective_theme()
         t["today_breaks"] = self.store.get_today_stand_breaks()
         main_payload = json.dumps(t, ensure_ascii=False)
         self._push_main_js(f"window.onTrackerUpdate && window.onTrackerUpdate({main_payload})", coalesce_key="tracker")
@@ -764,7 +715,7 @@ class WidgetController:
             self._push_state()
         if changed and self.tray:
             self.tray.update_menu()
-        self._push_reminder_state(snap)
+        self._push_reminder_state()
 
     def _sync_bgm_locked(self):
         wanted = self._bgm_preview or (self.tracker.phase == "resting"
@@ -790,6 +741,8 @@ class WidgetController:
 
     def preview_bgm(self):
         with self._audio_lock:
+            if self._stop_event.is_set():
+                return
             if self._bgm_preview:
                 self._cancel_preview_locked()
             elif self.tracker.phase != "resting" and self.mode == "expanded":
@@ -816,7 +769,9 @@ class WidgetController:
 
     def _on_popup_visibility(self, visible: bool):
         self._popup_rect = None
-        self._reminder_should_show = bool(visible)
+        self._reminder_should_show = bool(visible and not self._stop_event.is_set() and (
+            self.host is None or self.host.is_widget_visible(self.widget_id)
+        ))
         if not self._rem_hwnd or self._rem_form is None:
             return
 
@@ -850,7 +805,7 @@ class WidgetController:
 
     # ---- Mode Origin Prediction & Atomic Window Resize ----
     def _expanded_rect(self, compact, wa, scale):
-        peer = wg.token_window_rect()
+        peer = self.host.peer_rects(self.widget_id, scale) if self.host else wg.token_window_rect()
         if peer is None:
             fallback = token_compact_rect()
             if fallback:
@@ -894,6 +849,8 @@ class WidgetController:
     def switch_mode_window(self, target_mode: str):
         if target_mode not in ("compact", "expanded") or not self._hwnd:
             return None
+        with self._drag_lock:
+            self._drag_ctx = None
         with self._geo_lock:
             self._mode_gen += 1
             if self._geo_timer is not None:
@@ -951,33 +908,13 @@ class WidgetController:
         self._push_main_js(f"window.triggerSmoothMode && window.triggerSmoothMode('{nxt}')")
         return self.get_ui_state()
 
-    def set_glass_theme(self, theme: str):
-        if theme not in ("dark", "light", "auto"):
-            return self.get_ui_state()
-        self.config.update(glass_theme=theme)
+    def publish_settings(self):
         self._push_state()
         self._push_reminder_state()
-        if self.tray:
-            self.tray.update_menu()
-        return self.get_ui_state()
 
-    def cycle_glass_theme(self):
-        nxt = "light" if self._effective_dark() else "dark"
-        return self.set_glass_theme(nxt)
-
-    def set_language(self, lang: str):
-        if lang not in ("zh", "en"):
-            return self.get_ui_state()
-        self.config.update(language=lang)
-        self._push_state()
-        self._push_reminder_state()
-        if self.tray:
-            self.tray.update_menu()
-        return self.get_ui_state()
-
-    def cycle_language(self):
-        nxt = "zh" if self.config.get("language", "en") == "en" else "en"
-        return self.set_language(nxt)
+    def apply_visibility(self):
+        super().apply_visibility()
+        self._on_popup_visibility(self.tracker.snapshot()["popup_visible"])
 
     def toggle_privacy_mask(self, value=None):
         """Compact mode strictly enforces privacy mask; unlocking is only allowed in expanded mode."""
@@ -1016,19 +953,11 @@ class WidgetController:
             self.tray.update_menu()
         return self.get_ui_state()
 
-    def is_autostart_enabled(self) -> bool:
-        return wg.get_autostart_enabled()
-
     def toggle_autostart(self):
-        target = not wg.get_autostart_enabled()
-        if not wg.set_autostart_enabled(target, os.path.abspath(__file__)):
-            error = "开机自启设置失败" if self.config.get("language") == "zh" else "Could not change autostart"
-            self._push_main_js(f"window.onHostError?.({json.dumps(error)})")
-            return {"ok": False, "error": error}
-        self._push_state()
-        if self.tray:
-            self.tray.update_menu()
-        return self.get_ui_state()
+        result = super().toggle_autostart()
+        if result.get("error"):
+            self._push_main_js(f"window.onHostError?.({json.dumps(result['error'])})")
+        return result
 
     def open_excel(self):
         path = self.store.excel_path
@@ -1042,18 +971,20 @@ class WidgetController:
 
     def open_data_folder(self):
         try:
-            os.startfile(APP_DIR)
+            os.startfile(os.path.dirname(self.store.excel_path))
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
     def reset_geometry(self):
+        with self._drag_lock:
+            self._drag_ctx = None
         with self._geo_lock:
             self._mode_gen += 1
             if self._geo_timer is not None:
                 self._geo_timer.cancel()
                 self._geo_timer = None
-        self.config.reset_geometry()
+        self.config.reset_geometry(use_sibling_config=self.host is None)
 
         def _reset_ui():
             self._clear_size_bounds()
@@ -1105,7 +1036,7 @@ class WidgetController:
                 with self._refresh_flag_lock:
                     self._is_refreshing = False
 
-        threading.Thread(target=_run, daemon=True, name="RefreshThread").start()
+        self._launch(_run, "RefreshThread")
         return True
 
     def _publish_write(self, data):
@@ -1200,60 +1131,36 @@ class WidgetController:
 
     def start_background_services(self):
         # 1. Start independent reminder window setup thread immediately (never blocks main widget)
-        threading.Thread(target=self._setup_reminder_window_async, daemon=True, name="ReminderInitThread").start()
+        self._launch(self._setup_reminder_window_async, "ReminderInitThread")
 
         # 2. Setup and reveal main desktop widget promptly
         if self._setup_main_window():
-            self.tray = WidgetTray(self)
-            self.tray.start()
+            self._start_tray(WidgetTray)
 
             self._loaded_event.wait(timeout=8.0)
+            if self._stop_event.is_set():
+                return
             self._invoke_ui(
                 lambda: self._attach_navigation_guard(self._form, UI_INDEX_URI),
                 form=self._form,
                 async_call=False,
             )
             self._push_wallpaper_alignment()
-            self._invoke_ui(lambda: wg.show_window_at_bottom(self._hwnd), form=self._form, async_call=False)
-            self.tracker.start()
+            self._reveal()
+            with self._cleanup_lock:
+                if self._stop_event.is_set():
+                    return
+                self.tracker.start()
             self._push_reminder_state()
-            threading.Thread(target=self._background_loop, daemon=True, name="WatchLoop").start()
+            self._launch(self._background_loop, "WatchLoop")
 
-    def cleanup_hooks(self):
-        with self._cleanup_lock:
-            if self._cleaned_up:
-                return
-            self._cleaned_up = True
-        self._stop_event.set()
+    def _stop_extras(self):
+        self._reminder_loaded_event.set()
         self.tracker.stop()
+        self._cancel_geo_timer()
         with self._audio_lock:
             self._cancel_preview_locked()
             self.sound.close()
-        self._main_js.wake()
-        self._rem_js.wake()
-        self._cancel_geo_timer()
-        if self._bottom_hook is not None:
-            hook = self._bottom_hook
-            self._bottom_hook = None
-            try:
-                self._invoke_ui(lambda: hook.ReleaseHandle(), async_call=False)
-            except Exception:
-                pass
-        if self.tray:
-            self.tray.stop()
-
-    def quit_app(self):
-        self.cleanup_hooks()
-        if self.reminder_window:
-            try:
-                self.reminder_window.destroy()
-            except Exception:
-                pass
-        if self.window:
-            try:
-                self.window.destroy()
-            except Exception:
-                pass
 
 
 class JsBridgeApi:
@@ -1262,9 +1169,12 @@ class JsBridgeApi:
     def __init__(self, controller: WidgetController):
         self._c = controller
 
+    def get_wallpaper_data(self):
+        return self._c.wp_cache.get_wallpaper_data()
+
     def get_initial_payload(self):
         t = self._c.tracker.snapshot()
-        t["effective_theme"] = "dark" if self._c._effective_dark() else "light"
+        t["effective_theme"] = self._c._effective_theme()
         t["today_breaks"] = self._c.store.get_today_stand_breaks()
         return {
             "state": self._c.get_ui_state(),
@@ -1289,6 +1199,9 @@ class JsBridgeApi:
 
     def refresh(self):
         return self._c.refresh_async(force_wallpaper=True)
+
+    def set_glass_theme(self, theme):
+        return self._c.set_glass_theme(theme)
 
     def cycle_glass_theme(self):
         return self._c.cycle_glass_theme()
@@ -1373,9 +1286,12 @@ class ReminderBridgeApi:
     def __init__(self, controller: WidgetController):
         self._c = controller
 
+    def get_wallpaper_data(self):
+        return self._c.wp_cache.get_wallpaper_data()
+
     def get_tracker_state(self):
         t = self._c.tracker.snapshot()
-        t["effective_theme"] = "dark" if self._c._effective_dark() else "light"
+        t["effective_theme"] = self._c._effective_theme()
         t["today_breaks"] = self._c.store.get_today_stand_breaks()
         t["wallpaper"] = self._c._get_reminder_wallpaper_alignment()
         return t
@@ -1424,6 +1340,7 @@ def main():
             min_size=(min_w, min_h),
             resizable=True,
             frameless=True,
+            easy_drag=False,
             transparent=True,
             shadow=False,
             hidden=True,
@@ -1441,6 +1358,7 @@ def main():
             height=REMINDER_LOGICAL_H,
             resizable=False,
             frameless=True,
+            easy_drag=False,
             transparent=True,
             shadow=False,
             hidden=True,

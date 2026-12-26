@@ -9,10 +9,11 @@
   />
   <title>Stand-Up Reminder</title>
   <link rel="stylesheet" href="reminder.css" />
+  <link rel="stylesheet" href="../../desk_core/liquid_glass.css" />
 </head>
 <body>
   <div id="rem-shell" class="rem-shell">
-    <!-- Exact same 4-layer GPU Liquid Glass stack as the desktop widgets -->
+    <!-- CSS fallback while the wallpaper loads or WebGL2 is unavailable -->
     <div id="rem-wallpaper" class="glass-wallpaper-layer" aria-hidden="true"></div>
     <div class="glass-tint-layer" aria-hidden="true"></div>
     <div class="rem-refract" aria-hidden="true"></div>
@@ -41,6 +42,7 @@
     </div>
   </div>
 
+  <script src="../../desk_core/liquid_glass.js"></script>
   <script src="reminder.js"></script>
 </body>
 </html>

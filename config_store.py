@@ -15,7 +15,7 @@ DEFAULT_CONFIG = {
     "expanded_width": 700,
     "expanded_height": 560,
     "include_history": False,   # False => active 3 tools only, True => include Claude archive
-    "glass_theme": "dark",      # "dark" | "light" | "auto"
+    "glass_theme": "dark",      # "dark" | "light" | "clear" | "auto"
     "language": "en",           # "en" | "zh"
     "refresh_seconds": 300,     # 5 minutes background incremental refresh
 }
@@ -53,7 +53,7 @@ class ConfigStore:
 
     def _sanitize_locked(self):
         self.data["mode"] = "compact"
-        if self.data.get("glass_theme") not in ("dark", "light", "auto"):
+        if self.data.get("glass_theme") not in ("dark", "light", "clear", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
             self.data["language"] = "en"

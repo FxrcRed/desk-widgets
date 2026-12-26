@@ -17,7 +17,7 @@ APP_DIR = Path(__file__).resolve().parent
 DEFAULT_PROJECTS_ROOT = APP_DIR.parents[1]
 ALIASES_PATH = APP_DIR / "project_aliases.json"
 
-SKIP_DIRS = {"_archive", "_index", ".git", ".obsidian", "__pycache__", ".claude", ".agents", "node_modules", ".pydeps"}
+SKIP_DIRS = {"_archive", "_index", "_索引", ".git", ".obsidian", "__pycache__", ".claude", ".agents", "node_modules", ".pydeps"}
 
 HANDOFF_MAX_LINES = 80
 HANDOFF_MAX_KB = 8.0
@@ -26,12 +26,109 @@ RULE_MAX_KB = 12.0
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 
+DEADLINE_DOC_KEYWORDS = ("submission", "checklist", "brief", "rules", "deadline", "todo", "readme")
+_EN_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
+    "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+_DEADLINE_PREFIX = (
+    r"(?:(?:征集|提交|投稿|报名)?截止(?:时间|日期)?|截稿(?:时间|日期)?|DDL|Deadline|Due(?:\s+date)?)"
+    r"(?![^\n]{0,24}(?:如|例如|示例|e\.g\.|example))"
+    r"[^\n0-9A-Za-z]{0,16}(?:(?:美东|北京|当地|国际|官方)?时间[\s：:\*`\(（]{0,6})?"
+)
 DEADLINE_RE = re.compile(
-    r"(?:截止(?:时间|日期)?|截稿(?:时间|日期)?|提交截止|DDL|Deadline|Due(?:\s+date)?)"
-    r"(?![^0-9\n]{0,12}(?:如|例如|示例|e\.g\.|example))"
-    r"[：:\s为是于`\*]{0,10}(202[6-9]-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?",
+    _DEADLINE_PREFIX + r"(202[6-9]-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2})(?:\s*(ET|EST|EDT|UTC|CST|PST|PDT|GMT))?)?",
     re.IGNORECASE,
 )
+DEADLINE_ZH_RE = re.compile(
+    _DEADLINE_PREFIX + r"(202[6-9])\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号](?:\s+(\d{1,2}:\d{2}))?",
+    re.IGNORECASE,
+)
+DEADLINE_EN_RE = re.compile(
+    _DEADLINE_PREFIX
+    + r"(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|"
+    + r"Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2}),?\s*(202[6-9])"
+    + r"(?:,?\s*(\d{1,2}:\d{2}\s*(?:AM|PM)?(?:\s*(?:ET|EST|EDT|UTC|CST|PST|PDT|GMT))?))?",
+    re.IGNORECASE,
+)
+
+
+_EXAMPLE_BEFORE_RE = re.compile(r"(?:如|例如|示例|e\.g\.|example)\s*$", re.IGNORECASE)
+
+
+def _is_example_match(text: str, start: int) -> bool:
+    line_start = text.rfind("\n", 0, start) + 1
+    prefix = text[max(line_start, start - 20):start]
+    return bool(_EXAMPLE_BEFORE_RE.search(prefix))
+
+
+def _extract_deadlines(text: str) -> list[tuple[str, str]]:
+    """Extract (iso_date, time_label) pairs across ISO, Chinese, and English deadline phrases."""
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in DEADLINE_RE.finditer(text):
+        if _is_example_match(text, m.start()):
+            continue
+        due_iso = m.group(1)
+        if due_iso in seen:
+            continue
+        t = " ".join(p for p in (m.group(2), m.group(3)) if p).strip()
+        seen.add(due_iso)
+        found.append((due_iso, t))
+    for m in DEADLINE_ZH_RE.finditer(text):
+        if _is_example_match(text, m.start()):
+            continue
+        try:
+            due_iso = date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        except ValueError:
+            continue
+        if due_iso in seen:
+            continue
+        seen.add(due_iso)
+        found.append((due_iso, (m.group(4) or "").strip()))
+    for m in DEADLINE_EN_RE.finditer(text):
+        if _is_example_match(text, m.start()):
+            continue
+        try:
+            mo = _EN_MONTHS.get(m.group(1).lower())
+            if not mo:
+                continue
+            due_iso = date(int(m.group(3)), mo, int(m.group(2))).isoformat()
+        except ValueError:
+            continue
+        if due_iso in seen:
+            continue
+        seen.add(due_iso)
+        found.append((due_iso, (m.group(4) or "").strip()))
+    return found
+
+
+def _deadline_doc_candidates(proj: Path) -> list[Path]:
+    """Return supplemental docs (e.g. docs/*checklist*, *brief*, *rules*) to scan for deadlines only."""
+    found: list[Path] = []
+    dirs = [proj]
+    docs_dir = proj / "docs"
+    if docs_dir.is_dir():
+        dirs.append(docs_dir)
+    for folder in dirs:
+        try:
+            entries = sorted(folder.glob("*.md"))
+        except OSError:
+            continue
+        for p in entries:
+            name_low = p.name.lower()
+            if p.name in ("HANDOFF.md", "AGENTS.md", "CLAUDE.md"):
+                continue
+            if any(kw in name_low for kw in DEADLINE_DOC_KEYWORDS):
+                found.append(p)
+    # Prioritize submission/checklist docs over general brief/todo notes
+    found.sort(key=lambda p: (
+        0 if ("submission" in p.name.lower() or "checklist" in p.name.lower()) else 1,
+        p.as_posix().lower(),
+    ))
+    return found
 
 
 def resolve_projects_root(config_override: str = "") -> Path:
@@ -95,8 +192,8 @@ def _run_git(repo: Path, *args: str) -> str | None:
         return None
 
 
-def inspect_git_repo(repo: Path, root: Path) -> dict | None:
-    if not (repo / ".git").exists():
+def inspect_git_repo(repo: Path, root: Path, stop_event=None) -> dict | None:
+    if (stop_event and stop_event.is_set()) or not (repo / ".git").exists():
         return None
     st_out = _run_git(repo, "status", "--porcelain", "-b")
     if st_out is None:
@@ -110,11 +207,15 @@ def inspect_git_repo(repo: Path, root: Path) -> dict | None:
     if m:
         ahead = int(m.group(1))
 
+    if stop_event and stop_event.is_set():
+        return None
     ts_out = (_run_git(repo, "log", "-1", "--format=%ct") or "").strip()
     days_ago = None
     if ts_out.isdigit():
         days_ago = max(0, (datetime.now() - datetime.fromtimestamp(int(ts_out))).days)
 
+    if stop_event and stop_event.is_set():
+        return None
     rm_out = (_run_git(repo, "remote", "-v") or "").strip()
     has_remote = bool(rm_out)
     has_archive = "-archive" in rm_out
@@ -129,9 +230,9 @@ def inspect_git_repo(repo: Path, root: Path) -> dict | None:
     }
 
 
-def discover_project_repos(proj: Path, root: Path) -> list[dict]:
+def discover_project_repos(proj: Path, root: Path, stop_event=None) -> list[dict]:
     repos = []
-    top = inspect_git_repo(proj, root)
+    top = inspect_git_repo(proj, root, stop_event)
     if top:
         repos.append(top)
     try:
@@ -140,7 +241,7 @@ def discover_project_repos(proj: Path, root: Path) -> list[dict]:
         children = []
     for child in children:
         if child.is_dir() and child.name not in SKIP_DIRS and not child.name.startswith("."):
-            sub = inspect_git_repo(child, root)
+            sub = inspect_git_repo(child, root, stop_event)
             if sub:
                 repos.append(sub)
     return repos
@@ -199,9 +300,7 @@ def inspect_project_docs(
             })
 
         if is_handoff:
-            for m in DEADLINE_RE.finditer(text):
-                due_iso = m.group(1)
-                time_part = (m.group(2) or "").strip()
+            for due_iso, time_part in _extract_deadlines(text):
                 if due_iso in seen_ddl_dates:
                     continue
                 try:
@@ -214,7 +313,7 @@ def inspect_project_docs(
                     zh_name, en_name = friendly_project_label(proj.name, h1_hint, aliases=aliases)
                     note_parts = [f"{proj.name}/{rel}"]
                     if time_part:
-                        note_parts.insert(0, f"{time_part}")
+                        note_parts.insert(0, time_part)
                     auto_ddls.append({
                         "auto_key": f"{proj.name}:{due_iso}",
                         "project": proj.name,
@@ -222,6 +321,37 @@ def inspect_project_docs(
                         "due_date": due_iso,
                         "note": " · ".join(note_parts),
                     })
+
+    # Supplemental deadline scan (e.g. docs/*Submission_Checklist*.md, *Brief*.md) — never triggers doc bloat
+    for path in _deadline_doc_candidates(proj):
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_bytes().decode("utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        rel = path.relative_to(proj).as_posix()
+        for due_iso, time_part in _extract_deadlines(text):
+            if due_iso in seen_ddl_dates:
+                continue
+            try:
+                dl = date.fromisoformat(due_iso)
+            except ValueError:
+                continue
+            left = (dl - ref).days
+            if -7 <= left <= 180:
+                seen_ddl_dates.add(due_iso)
+                zh_name, en_name = friendly_project_label(proj.name, h1_hint, aliases=aliases)
+                note_parts = [f"{proj.name}/{rel}"]
+                if time_part:
+                    note_parts.insert(0, time_part)
+                auto_ddls.append({
+                    "auto_key": f"{proj.name}:{due_iso}",
+                    "project": proj.name,
+                    "title": en_name if en_name else zh_name,
+                    "due_date": due_iso,
+                    "note": " · ".join(note_parts),
+                })
 
     return has_ai_docs, h1_hint, oversized, auto_ddls
 
@@ -283,6 +413,7 @@ def scan_projects(
     muted_projects: set[str] | None = None,
     today: date | None = None,
     aliases: dict | None = None,
+    stop_event=None,
 ) -> dict:
     root_path = Path(root).resolve() if root is not None else resolve_projects_root()
     muted = set(muted_projects or ())
@@ -301,9 +432,11 @@ def scan_projects(
         entries = []
 
     for proj in entries:
+        if stop_event and stop_event.is_set():
+            break
         if not proj.is_dir() or proj.name in SKIP_DIRS or proj.name.startswith("."):
             continue
-        repos = discover_project_repos(proj, root_path)
+        repos = discover_project_repos(proj, root_path, stop_event)
         has_ai_docs, h1_hint, oversized, auto_ddls = inspect_project_docs(proj, today=ref, aliases=alias_map)
         all_auto_ddls.extend(auto_ddls)
 

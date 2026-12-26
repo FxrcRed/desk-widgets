@@ -48,7 +48,7 @@ DEFAULT_CONFIG = {
     "compact_height": 276,
     "expanded_width": 700,
     "expanded_height": 560,
-    "glass_theme": "dark",        # "dark" | "light" | "auto"
+    "glass_theme": "dark",        # "dark" | "light" | "clear" | "auto"
     "language": "en",             # "en" | "zh"
     "work_minutes": 40,           # Continuous active computer usage before stand-up prompt
     "break_minutes": 5,           # Stand-up break duration
@@ -91,7 +91,7 @@ class ConfigStore:
 
     def _sanitize_locked(self):
         self.data["mode"] = "compact"
-        if self.data.get("glass_theme") not in ("dark", "light", "auto"):
+        if self.data.get("glass_theme") not in ("dark", "light", "clear", "auto"):
             self.data["glass_theme"] = "dark"
         if self.data.get("language") not in ("zh", "en"):
             self.data["language"] = "en"
@@ -174,8 +174,8 @@ class ConfigStore:
             m = mode or self.data["mode"]
             return self.data[f"{m}_width"], self.data[f"{m}_height"]
 
-    def reset_geometry(self):
-        dx, dy = _default_position_below_token_widget()
+    def reset_geometry(self, *, use_sibling_config=True):
+        dx, dy = _default_position_below_token_widget() if use_sibling_config else (None, None)
         self.update(
             x=dx,
             y=dy,

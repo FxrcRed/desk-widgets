@@ -4,10 +4,8 @@
   window.addEventListener("drop", (e) => e.preventDefault());
 
   const shell = document.getElementById("glass-shell");
-  const wpLayer = document.getElementById("glass-wallpaper");
   const ctxMenu = document.getElementById("ctx-menu");
 
-  let loadedWpVer = -1;
   let isModeMorphing = false;
   let pendingHostState = null;
   let pendingTokenData = null;
@@ -101,174 +99,16 @@
   }
 
   function applyWallpaperSync(wp) {
-    if (!wp) return;
-    if (wp.screen_lw && wp.screen_lh) {
-      shell.style.setProperty("--wp-w", `${wp.screen_lw}px`);
-      shell.style.setProperty("--wp-h", `${wp.screen_lh}px`);
-    }
-    if (typeof wp.win_lx === "number" && typeof wp.win_ly === "number") {
-      shell.style.setProperty("--wp-x", `${-wp.win_lx}px`);
-      shell.style.setProperty("--wp-y", `${-wp.win_ly}px`);
-    }
-    if (!wp.ok) {
-      loadedWpVer = -1;
-      wpLayer.style.backgroundImage = "none";
-    } else if (wp.version !== loadedWpVer) {
-      loadedWpVer = wp.version;
-      wpLayer.style.backgroundImage = `url("wallpaper_blur.jpg?v=${wp.version}")`;
-    }
+    if (!wp || wp.version < hostState.wallpaper?.version) return;
+    hostState.wallpaper = wp;
+    window.LiquidGlass.sync(wp);
   }
 
-  // ---- Dynamic Specular Sheen following pointer ----
-  shell.addEventListener("pointermove", (e) => {
-    const rect = shell.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
-    const y = ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 100;
-    shell.style.setProperty("--mx", `${x.toFixed(1)}%`);
-    shell.style.setProperty("--my", `${y.toFixed(1)}%`);
-    shell.style.setProperty("--sheen-opacity", "1");
-  });
-  shell.addEventListener("pointerleave", () => {
-    shell.style.setProperty("--sheen-opacity", "0");
+  const finishPointerOp = CardUI.bindPointer({
+    api, busy: () => isModeMorphing, closeMenu: closeContextMenu,
+    sync: applyWallpaperSync, toggle: smoothSwitchMode,
   });
 
-  // ---- Smooth Pointer-Capture Move (with 4px deadzone) & 8-Direction Resize ----
-  let pointerOpSeq = 0;
-  let activePointer = null; // { seq, el, edge, pointerId, started, startX, startY }
-  let stepInFlight = false;
-  let stepQueued = false;
-
-  async function pumpPointerStep() {
-    if (stepInFlight || !activePointer || !activePointer.started) return;
-    const mySeq = activePointer.seq;
-    stepInFlight = true;
-    try {
-      const a = api();
-      if (a) {
-        const wp = await a.step_pointer_op();
-        if (wp && typeof wp === "object" && activePointer && activePointer.seq === mySeq) {
-          applyWallpaperSync(wp);
-        }
-      }
-    } catch (_) {
-    } finally {
-      stepInFlight = false;
-      if (stepQueued && activePointer && activePointer.seq === mySeq && activePointer.started) {
-        stepQueued = false;
-        requestAnimationFrame(pumpPointerStep);
-      }
-    }
-  }
-
-  async function engagePointerOp(op) {
-    const a = api();
-    if (!a || !activePointer || activePointer.seq !== op.seq || op.started) return;
-    op.started = true;
-    try {
-      const ok = await a.begin_pointer_op(op.edge, op.seq);
-      if (!activePointer || activePointer.seq !== op.seq) {
-        // User already released pointer before begin_pointer_op resolved — clean up only this op's ctx
-        if (ok) await a.end_pointer_op(op.seq);
-        return;
-      }
-      if (!ok) {
-        activePointer = null;
-        return;
-      }
-      if (stepQueued) {
-        stepQueued = false;
-        requestAnimationFrame(pumpPointerStep);
-      }
-    } catch (_) {
-      if (activePointer && activePointer.seq === op.seq) activePointer = null;
-    }
-  }
-
-  async function finishPointerOp() {
-    if (!activePointer) return;
-    const op = activePointer;
-    activePointer = null;
-    stepQueued = false;
-    try {
-      if (op.el.hasPointerCapture(op.pointerId)) op.el.releasePointerCapture(op.pointerId);
-    } catch (_) {}
-    if (op.started) {
-      const a = api();
-      if (a) {
-        try {
-          await a.end_pointer_op(op.seq);
-        } catch (_) {}
-      }
-    }
-  }
-
-  function onPointerDownOp(el, edge, e, requireThreshold) {
-    if (e.button !== 0 || isModeMorphing) return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeContextMenu();
-    if (!api()) return;
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch (_) {}
-    const op = {
-      seq: ++pointerOpSeq,
-      el,
-      edge,
-      pointerId: e.pointerId,
-      started: false,
-      requireThreshold: !!requireThreshold,
-      startX: e.clientX,
-      startY: e.clientY,
-    };
-    activePointer = op;
-    if (!op.requireThreshold) {
-      engagePointerOp(op);
-    }
-  }
-
-  function onPointerMoveOp(el, e) {
-    if (!activePointer || activePointer.el !== el) return;
-    if (!activePointer.started) {
-      const dx = e.clientX - activePointer.startX;
-      const dy = e.clientY - activePointer.startY;
-      if (dx * dx + dy * dy < 16) return; // 4px deadzone avoids accidental drag on dblclick
-      stepQueued = true;
-      engagePointerOp(activePointer);
-      return;
-    }
-    if (stepInFlight) stepQueued = true;
-    else requestAnimationFrame(pumpPointerStep);
-  }
-
-  document.querySelectorAll("[data-resize]").forEach((el) => {
-    el.addEventListener("pointerdown", (e) => onPointerDownOp(el, el.dataset.resize, e, false));
-    el.addEventListener("pointermove", (e) => onPointerMoveOp(el, e));
-    el.addEventListener("pointerup", () => {
-      if (activePointer && activePointer.el === el) finishPointerOp();
-    });
-    el.addEventListener("pointercancel", () => {
-      if (activePointer && activePointer.el === el) finishPointerOp();
-    });
-  });
-
-  const dragBar = document.getElementById("drag-bar");
-  dragBar.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
-    onPointerDownOp(dragBar, "move", e, true);
-  });
-  dragBar.addEventListener("pointermove", (e) => onPointerMoveOp(dragBar, e));
-  dragBar.addEventListener("pointerup", () => {
-    if (activePointer && activePointer.el === dragBar) finishPointerOp();
-  });
-  dragBar.addEventListener("pointercancel", () => {
-    if (activePointer && activePointer.el === dragBar) finishPointerOp();
-  });
-
-  // ---- Pure GPU Composited Mode Transition (synchronized viewport wait + zero flicker) ----
-  function waitMs(ms) {
-    return new Promise((r) => setTimeout(r, ms));
-  }
   function nextFrame() {
     return new Promise((r) => requestAnimationFrame(() => r()));
   }
@@ -333,8 +173,8 @@
     }
     if (targetMode === hostState.mode) return;
 
-    await finishPointerOp();
     isModeMorphing = true;
+    await finishPointerOp();
     closeContextMenu();
     try {
       // 1. Predict exact anchor corner so exit & enter directions always match
@@ -363,8 +203,7 @@
       // Wait until Edge WebView2 process actually commits the new viewport size (zero mid-anim jump!)
       await waitForViewportSize(info.target_lw, info.target_lh, 180);
 
-      if (info.wallpaper) applyWallpaperSync(info.wallpaper);
-      if (info.state) hostState = Object.assign({}, hostState, info.state);
+      if (info.state && !CardUI.stale(info.state, hostState)) Object.assign(hostState, info.state);
       applyState();
 
       // Let Chromium rasterize the final 1:1 DOM/SVG once while still opacity: 0
@@ -382,8 +221,7 @@
       if (pendingHostState) {
         const s = pendingHostState;
         pendingHostState = null;
-        hostState = Object.assign({}, hostState, s);
-        applyState();
+        window.onHostState(s);
       }
       if (pendingTokenData) {
         const d = pendingTokenData;
@@ -394,32 +232,9 @@
     }
   }
 
-  window.triggerSmoothMode = (mode) => {
-    smoothSwitchMode(mode);
-  };
+  window.triggerSmoothMode = mode => smoothSwitchMode(mode);
 
-  dragBar.addEventListener("dblclick", (e) => {
-    if (e.target.closest("button")) return;
-    smoothSwitchMode();
-  });
-
-  document.querySelectorAll(".top-actions button").forEach((btn) => {
-    btn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  });
-
-  // ---- Top Bar Buttons ----
-  async function callStateAction(fn) {
-    const a = api();
-    if (!a) return;
-    try {
-      const st = await fn(a);
-      if (st && typeof st === "object" && "mode" in st) {
-        window.onHostState(st);
-      }
-    } catch (err) {
-      console.error("Action failed:", err);
-    }
-  }
+  const callStateAction = CardUI.stateActions(api, err => console.error("Action failed:", err));
 
   document.getElementById("btn-refresh").addEventListener("click", () => {
     const a = api();
@@ -446,6 +261,7 @@
 
   document.querySelectorAll("#exp-range-group .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (expRange === btn.dataset.range) return;
       expRange = btn.dataset.range;
       document.querySelectorAll("#exp-range-group .seg-btn").forEach((b) =>
         b.classList.toggle("active", b === btn)
@@ -453,6 +269,15 @@
       selExpDay = null;
       renderExpandedTrend();
     });
+  });
+
+  document.getElementById("exp-src-group").addEventListener("click", e => {
+    const btn = e.target.closest("[data-src]");
+    if (!btn || btn.hidden || expSrc === btn.dataset.src) return;
+    expSrc = btn.dataset.src;
+    selExpDay = null;
+    for (const b of e.currentTarget.children) b.classList.toggle("active", b === btn);
+    renderExpandedTrend();
   });
 
   // ---- Custom Liquid Glass Context Menu ----
@@ -488,7 +313,7 @@
 
   ctxMenu.addEventListener("click", (e) => {
     const btn = e.target.closest(".ctx-item");
-    if (!btn) return;
+    if (!btn?.dataset.action) return;
     const act = btn.dataset.action;
     closeContextMenu();
     const a = api();
@@ -496,7 +321,6 @@
     if (act === "refresh") a.refresh();
     else if (act === "toggle-mode") smoothSwitchMode();
     else if (act === "toggle-history") callStateAction((x) => x.toggle_include_history());
-    else if (act === "cycle-theme") callStateAction((x) => x.cycle_glass_theme());
     else if (act === "cycle-lang") callStateAction((x) => x.cycle_language());
     else if (act === "open-dashboard") a.open_desktop_dashboard();
     else if (act === "reset-geo") callStateAction((x) => x.reset_geometry());
@@ -504,28 +328,39 @@
     else if (act === "quit") a.quit_app();
   });
 
+  const themePicker = document.getElementById("ctx-theme-val");
+  themePicker.addEventListener("change", () => {
+    closeContextMenu();
+    const theme = themePicker.value;
+    callStateAction(a => a.set_glass_theme(theme));
+  });
+
   function syncContextMenuLabels() {
     document.getElementById("ctx-lbl-refresh").textContent = tr("立即刷新统计", "Refresh Stats");
     document.getElementById("ctx-mode-text").textContent =
       hostState.mode === "expanded" ? tr("收起为紧凑模式", "Collapse to Compact") : tr("展开详细视图", "Expand Detailed View");
     document.getElementById("ctx-lbl-hist").textContent = tr("含历史数据（Claude）", "Include Claude Archive");
-    document.getElementById("ctx-lbl-theme").textContent = tr("切换玻璃主题", "Switch Glass Theme");
+    document.getElementById("ctx-lbl-theme").textContent = tr("玻璃主题", "Glass Theme");
     document.getElementById("ctx-lbl-lang").textContent = tr("语言 / Language", "Language / 语言");
     document.getElementById("ctx-lang-val").textContent = isEn() ? "EN" : "中文";
     document.getElementById("ctx-lbl-dash").textContent = tr("打开桌面完整看板", "Open Full Dashboard");
     document.getElementById("ctx-lbl-reset").textContent = tr("重置位置与尺寸", "Reset Position & Size");
     document.getElementById("ctx-lbl-auto").textContent = tr("开机自动启动", "Launch at Startup");
-    document.getElementById("ctx-lbl-quit").textContent = tr("退出小组件", "Quit Widget");
+    const quitLabel = hostState.unified ? tr("退出 Desk Widgets", "Quit Desk Widgets") : tr("退出小组件", "Quit Widget");
+    document.getElementById("ctx-lbl-quit").textContent = quitLabel;
+    document.getElementById("btn-close").title = quitLabel;
     document.getElementById("ctx-chk-hist").textContent = hostState.include_history ? "✓" : "";
     document.getElementById("ctx-chk-auto").textContent = hostState.autostart ? "✓" : "";
-    const themeNames = isEn()
-      ? { dark: "Dark", light: "Light", auto: "System" }
-      : { dark: "深色", light: "浅色", auto: "跟随系统" };
-    document.getElementById("ctx-theme-val").textContent = themeNames[hostState.glass_theme] || (isEn() ? "Dark" : "深色");
+    const themes = isEn()
+      ? { dark: "Dark", light: "Light", clear: "Clear", auto: "Auto" }
+      : { dark: "深色", light: "浅色", clear: "清透水滴", auto: "跟随系统" };
+    for (const option of themePicker.options) {
+      if (option.text !== themes[option.value]) option.text = themes[option.value];
+    }
+    themePicker.value = hostState.glass_theme;
   }
 
   function applyStaticI18n() {
-    document.documentElement.lang = isEn() ? "en" : "zh-CN";
     document.getElementById("btn-history-label").textContent = tr("含 Claude", "With Claude");
     document.getElementById("btn-lang-label").textContent = isEn() ? "中文" : "EN";
     document.getElementById("compact-net-label").textContent = tr("净消耗", "Net");
@@ -537,10 +372,9 @@
     const setTitle = (id, zh, en) => { const el = document.getElementById(id); if (el) el.title = tr(zh, en); };
     setTitle("btn-history", "切换是否包含历史 Claude 数据", "Toggle Claude historical archive");
     setTitle("btn-lang", "切换界面语言 (中文 / English)", "Switch language (EN / 中文)");
-    setTitle("btn-theme", "切换深色 / 浅色玻璃", "Switch Dark / Light Glass");
+    setTitle("btn-theme", "切换深色 / 浅色 / 清透水滴", "Switch Dark / Light / Clear");
     setTitle("btn-refresh", "立即刷新 (F5)", "Refresh now (F5)");
     setTitle("btn-mode", "展开 / 收起", "Expand / collapse");
-    setTitle("btn-close", "退出小组件", "Quit widget");
     const rangeMap = isEn()
       ? { "7": "7D", "14": "14D", "30": "30D", all: "All" }
       : { "7": "7天", "14": "14天", "30": "30天", all: "全部" };
@@ -563,9 +397,8 @@
 
   // ---- Apply Host State ----
   function applyState() {
-    document.documentElement.dataset.theme = hostState.effective_theme || "dark";
-    document.documentElement.dataset.mode = hostState.mode || "compact";
-    if (hostState.wallpaper) applyWallpaperSync(hostState.wallpaper);
+    syncContextMenuLabels();
+    if (!CardUI.applyShell(hostState, hostState.include_history)) return;
 
     const scopePill = document.getElementById("scope-pill");
     scopePill.hidden = !hostState.include_history;
@@ -575,25 +408,15 @@
     const histBtn = document.getElementById("btn-history");
     histBtn.classList.toggle("active", !!hostState.include_history);
 
-    const dot = document.getElementById("status-dot");
-    const refIcon = document.getElementById("icon-refresh");
-    dot.classList.toggle("syncing", !!hostState.refreshing);
-    refIcon.classList.toggle("spin", !!hostState.refreshing);
-
-    const modeIcon = document.getElementById("icon-expand");
-    if (hostState.mode === "expanded") {
-      modeIcon.innerHTML =
-        `<path d="M11 9H14.5V5.5M9 11H5.5V14.5M14.8 5.2L11 9M5.2 14.8L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-    } else {
-      modeIcon.innerHTML =
-        `<path d="M12 4.5H15.5V8M8 15.5H4.5V12M15.3 4.7L11 9M4.7 15.3L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-    }
-
     if (!hostState.include_history && expSrc === "cc") {
       expSrc = "all";
     }
+    const srcWrap = document.getElementById("exp-src-group");
+    srcWrap.querySelector('[data-src="all"]').textContent = tr("全部", "All");
+    srcWrap.querySelector('[data-src="cc"]').hidden = !hostState.include_history;
+    for (const btn of srcWrap.children) btn.classList.toggle("active", btn.dataset.src === expSrc);
+
     applyStaticI18n();
-    syncContextMenuLabels();
     if (tokenData) renderData();
   }
 
@@ -825,29 +648,6 @@
       )
       .join("");
 
-    const srcs = [
-      ["all", tr("全部", "All")],
-      ["cx", "Codex"],
-      ["ag", "AG"],
-      ["dsh", "DS"],
-    ];
-    if (incHist) srcs.push(["cc", "Claude"]);
-    const srcWrap = document.getElementById("exp-src-group");
-    srcWrap.innerHTML = srcs
-      .map(
-        ([k, lbl]) =>
-          `<button class="seg-btn ${expSrc === k ? "active" : ""}" data-src="${k}">${lbl}</button>`
-      )
-      .join("");
-    srcWrap.querySelectorAll(".seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        expSrc = btn.dataset.src;
-        selExpDay = null;
-        srcWrap.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        renderExpandedTrend();
-      });
-    });
-
     renderExpandedTrend();
     renderExpandedModels();
     renderExpandedCache();
@@ -893,7 +693,7 @@
     const padL = 44, padR = 10, padT = 10, padB = 22;
     const cw = W - padL - padR, ch = Math.max(40, H - padT - padB);
     const colW = cw / Math.max(vals.length, 1);
-    const barW = Math.max(6, Math.min(22, colW * 0.56));
+    const barW = Math.min(colW, Math.max(1, Math.min(22, colW * 0.56)));
     const barRx = Math.min(5, barW * 0.28);
     const segGap = 1.5;
     const ticks = [0, 0.5, 1].map((r) => r * yMax);
@@ -915,7 +715,7 @@
       const safeDay = escapeHtml(v.day);
 
       body += `<g class="bar-hit" data-day="${safeDay}" data-sel="${isSel}">`;
-      body += `<rect class="bar-hl" x="${(padL + colW * i + 1).toFixed(1)}" y="${padT}" width="${Math.max(2, colW - 2).toFixed(1)}" height="${ch}" rx="4" fill="var(--fg)" />`;
+      body += `<rect class="bar-hl" x="${(padL + colW * i).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${ch}" rx="4" fill="var(--fg)" />`;
 
       const segs = [
         [v.cc, "var(--cc)"],
@@ -946,7 +746,7 @@
         });
         body += `</g>`;
       }
-      if (i % labelStep === 0 || i === vals.length - 1) {
+      if (i === vals.length - 1 || (i % labelStep === 0 && (vals.length - 1 - i) * colW >= 38)) {
         body += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="11" fill="${isSel ? "var(--fg)" : "var(--muted)"}" font-weight="${isSel ? "700" : "400"}">${escapeHtml(v.day.slice(5))}</text>`;
       }
       body += `</g>`;
@@ -973,6 +773,7 @@
 
     wrap.querySelectorAll(".bar-hit").forEach((el) => {
       const pick = () => {
+        if (selExpDay === el.dataset.day) return;
         selExpDay = el.dataset.day;
         wrap.querySelectorAll(".bar-hit").forEach((n) => {
           n.dataset.sel = n.dataset.day === selExpDay ? "true" : "false";
@@ -1048,7 +849,7 @@
 
   // ---- Host Callbacks (queue updates during mode transitions so animation never glitches) ----
   window.onHostState = (state) => {
-    if (!state) return;
+    if (!state || CardUI.stale(state, hostState) || CardUI.stale(state, pendingHostState)) return;
     if (isModeMorphing) {
       pendingHostState = Object.assign({}, pendingHostState || {}, state);
       return;
@@ -1067,10 +868,6 @@
     renderData();
   };
 
-  window.onWidgetBlur = () => {
-    closeContextMenu();
-    finishPointerOp();
-  };
 
   window.onWallpaperSync = (wp) => {
     applyWallpaperSync(wp);
@@ -1081,13 +878,8 @@
     if (!a) return;
     try {
       const payload = await a.get_initial_payload();
-      if (payload && payload.state) {
-        hostState = Object.assign({}, hostState, payload.state);
-      }
-      if (payload && payload.data) {
-        tokenData = payload.data;
-      }
-      applyState();
+      if (payload?.state) window.onHostState(payload.state);
+      if (!tokenData && !pendingTokenData && payload?.data) window.onTokenData(payload.data);
     } catch (err) {
       console.error("Bootstrap error:", err);
     }
@@ -1097,8 +889,13 @@
   let resizeRaf = 0;
   const ro = new ResizeObserver(() => {
     if (!tokenData || isModeMorphing) return;
+    const wrap = document.getElementById(hostState.mode === "expanded" ? "exp-trend-svg" : "compact-bars");
+    const svg = wrap.querySelector("svg");
+    if (svg && +svg.getAttribute("width") === wrap.clientWidth &&
+        +svg.getAttribute("height") === wrap.clientHeight) return;
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => {
+      if (isModeMorphing) return;
       if (hostState.mode === "expanded") renderExpandedTrend();
       else renderCompactBars();
     });
