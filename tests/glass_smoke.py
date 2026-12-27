@@ -47,6 +47,9 @@ class Fixture:
     def stop_preview(self):
         pass
 
+    def copy_text(self, text):
+        return bool(text)
+
     def get_tracker_state(self):
         return {"wallpaper": self.wp, "effective_theme": "dark", "phase": "reminding"}
 

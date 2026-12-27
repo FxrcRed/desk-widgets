@@ -311,6 +311,7 @@ class WidgetController(CardRuntime):
                                 if not form.IsDisposed and form.WindowState == WinForms.FormWindowState.Minimized:
                                     form.WindowState = WinForms.FormWindowState.Normal
                                     wg.pin_to_desktop_bottom(self._hwnd)
+                                    wg.align_webview_child_windows(self._hwnd)
                                     self._push_wallpaper_alignment()
                             except Exception:
                                 pass

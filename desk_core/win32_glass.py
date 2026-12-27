@@ -40,6 +40,7 @@ SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_FRAMECHANGED = 0x0020
 SWP_SHOWWINDOW = 0x0040
+SWP_ASYNCWINDOWPOS = 0x4000
 
 SW_HIDE = 0
 SW_SHOWNOACTIVATE = 4
@@ -186,6 +187,19 @@ user32.GetCursorPos.restype = wintypes.BOOL
 
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
 user32.GetWindowRect.restype = wintypes.BOOL
+
+_WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.EnumChildWindows.argtypes = [wintypes.HWND, _WNDENUMPROC, wintypes.LPARAM]
+user32.EnumChildWindows.restype = wintypes.BOOL
+
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetClassNameW.restype = ctypes.c_int
+
+user32.GetParent.argtypes = [wintypes.HWND]
+user32.GetParent.restype = wintypes.HWND
+
+user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(POINT)]
+user32.ClientToScreen.restype = wintypes.BOOL
 
 user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
 user32.FindWindowW.restype = wintypes.HWND
@@ -431,6 +445,54 @@ def configure_topmost_noactivate_popup(hwnd: int) -> None:
         )
 
 
+def align_webview_child_windows(hwnd: int) -> int:
+    """Reset any drifted Chromium Intermediate D3D Window child back to (0, 0) in its parent."""
+    if not hwnd:
+        return 0
+    children = []
+
+    def _collect(child, _lparam):
+        children.append(int(child))
+        return True
+
+    try:
+        user32.EnumChildWindows(_hwnd_ptr(hwnd), _WNDENUMPROC(_collect), 0)
+    except Exception:
+        return 0
+
+    aligned = 0
+    buf = ctypes.create_unicode_buffer(128)
+    for child in children:
+        try:
+            if not user32.GetClassNameW(_hwnd_ptr(child), buf, len(buf)):
+                continue
+            if buf.value != "Intermediate D3D Window":
+                continue
+            parent = user32.GetParent(_hwnd_ptr(child))
+            if not parent:
+                continue
+            origin = POINT(0, 0)
+            if not user32.ClientToScreen(_hwnd_ptr(int(parent)), ctypes.byref(origin)):
+                continue
+            rect = RECT()
+            if not user32.GetWindowRect(_hwnd_ptr(child), ctypes.byref(rect)):
+                continue
+            if rect.left != origin.x or rect.top != origin.y:
+                user32.SetWindowPos(
+                    _hwnd_ptr(child),
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                )
+                aligned += 1
+        except Exception:
+            continue
+    return aligned
+
+
 def show_topmost_noactivate(hwnd: int, x: int, y: int, w: int, h: int) -> None:
     if not hwnd:
         return
@@ -444,6 +506,7 @@ def show_topmost_noactivate(hwnd: int, x: int, y: int, w: int, h: int) -> None:
         SWP_NOACTIVATE | SWP_SHOWWINDOW,
     )
     user32.ShowWindow(_hwnd_ptr(hwnd), SW_SHOWNOACTIVATE)
+    align_webview_child_windows(hwnd)
 
 
 def hide_window(hwnd: int) -> None:
@@ -481,6 +544,7 @@ def show_window_at_bottom(hwnd: int) -> None:
     pin_to_desktop_bottom(hwnd)
     user32.ShowWindow(_hwnd_ptr(hwnd), SW_SHOWNOACTIVATE)
     pin_to_desktop_bottom(hwnd)
+    align_webview_child_windows(hwnd)
 
 
 def get_cursor_pos():

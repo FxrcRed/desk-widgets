@@ -186,7 +186,7 @@
       } else {
         const ddls = Array.from({length: 22}, (_, i) => ({id:String(i), title:"Deadline " + i, due_date:"2026-12-29",
           done:false, urgency:"soon", badge_en:"3d", badge_zh:"3天"}));
-        const project = {project:"project", name_en:"Example project", name_zh:"示例", needs_attention:true};
+        const project = {project:"project", name_en:"Example project", name_zh:"示例", needs_attention:true, prompt_en:"Wrap up project."};
         const health = {projects:[project], attention_count:1, headline_en:"Review", scanned_at:"14:00"};
         onWidgetData({ddls, health, data_seq:1});
         cycle("#ddl-filter-group button");
@@ -203,6 +203,7 @@
         const box = rect(copy);
         copy.textContent = "Copied ✓";
         check(rect(copy) === box, "copy feedback moved");
+        copy.textContent = "Copy";
       }
     }
     check(stats.draws === start && !pending.size, "controls triggered glass motion");
@@ -213,7 +214,7 @@
     const api = window.pywebview.api;
     let switches = 0, submissions = 0;
     const saved = {preview_mode_origin: api.preview_mode_origin, switch_mode_window: api.switch_mode_window,
-      add_ddl: api.add_ddl};
+      add_ddl: api.add_ddl, copy_text: api.copy_text};
     try {
       if (window.onHealthData) {
         const $ = selector => document.querySelector(selector);
@@ -233,6 +234,17 @@
         $("#ed-cancel").click();
       }
       if (window.onWidgetData) {
+        const copyBtn = document.querySelector("[data-proj-action=copy]");
+        const beforeBox = JSON.stringify(copyBtn.getBoundingClientRect());
+        let copiedText = "";
+        api.copy_text = async text => { copiedText = text; return true; };
+        copyBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        if (copiedText !== "Wrap up project." || !copyBtn.classList.contains("copied") ||
+            JSON.stringify(copyBtn.getBoundingClientRect()) !== beforeBox) {
+          errors.push("DDL copy prompt feedback broken");
+        }
         const input = document.getElementById("ddl-title-input");
         api.add_ddl = async () => { submissions++; return {ok:true}; };
         input.value = "fixture";

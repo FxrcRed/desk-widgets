@@ -56,6 +56,10 @@ class DeskWidgets:
 
     def _window(self, title, url, api, size, loaded, *, minimum=None, popup=False):
         options = {"min_size": minimum} if minimum else {}
+        if popup:
+            # Anchor hidden popups at (0, 0) instead of Windows cascade offsets so
+            # WebView2's GPU child HWND cannot inherit a negative SetParent offset.
+            options.update(x=0, y=0)
         # pywebview's easy_drag listens to mouse events even on inputs and buttons.
         # Only card_ui.js may initiate a drag or resize.
         window = webview.create_window(

@@ -214,6 +214,31 @@
 
   const callStateAction = CardUI.stateActions(api, err => console.error("Action failed:", err));
 
+  async function copyPromptWithFeedback(text, btnEl, defaultLabel) {
+    let copied = false;
+    const a = api();
+    if (a && a.copy_text) {
+      try {
+        copied = !!(await a.copy_text(text));
+      } catch (_) {}
+    }
+    if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    if (btnEl) {
+      btnEl.classList.add("copied");
+      btnEl.textContent = copied ? tr("已复制 ✓", "Copied ✓") : tr("复制失败", "Failed");
+      clearTimeout(btnEl._copyTid);
+      btnEl._copyTid = setTimeout(() => {
+        btnEl.classList.remove("copied");
+        btnEl.textContent = defaultLabel();
+      }, 1600);
+    }
+  }
+
   document.getElementById("btn-quick-add").addEventListener("click", focusNewDdlInput);
   document.getElementById("btn-compact-more").addEventListener("click", focusNewDdlInput);
   document.getElementById("compact-health-main").addEventListener("click", () => {

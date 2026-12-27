@@ -363,6 +363,7 @@ class WidgetController(CardRuntime):
                                 if not form.IsDisposed and form.WindowState == WinForms.FormWindowState.Minimized:
                                     form.WindowState = WinForms.FormWindowState.Normal
                                     wg.pin_to_desktop_bottom(self._hwnd)
+                                    wg.align_webview_child_windows(self._hwnd)
                                     self._push_wallpaper_alignment()
                             except Exception:
                                 pass
@@ -433,6 +434,7 @@ class WidgetController(CardRuntime):
             form=self._rem_form,
             async_call=False,
         )
+        wg.align_webview_child_windows(self._rem_hwnd)
         # Re-sync visibility in case popup was requested while reminder window was still initializing
         if self._reminder_should_show:
             self._on_popup_visibility(True)
@@ -782,13 +784,20 @@ class WidgetController(CardRuntime):
                 scale = self._get_scale(self._rem_hwnd)
                 px, py, pw, ph = reminder_rect(wg.get_primary_work_area(), scale)
                 wg.configure_topmost_noactivate_popup(self._rem_hwnd)
+                wg.show_topmost_noactivate(self._rem_hwnd, px, py, pw, ph)
                 try:
                     self._rem_form.Visible = True
                 except Exception:
                     pass
-                wg.show_topmost_noactivate(self._rem_hwnd, px, py, pw, ph)
+                wg.align_webview_child_windows(self._rem_hwnd)
                 self._popup_rect = px, py, pw, ph
                 self._push_reminder_state()
+
+                def _realign_after_show():
+                    if not self._stop_event.wait(0.25) and self._reminder_should_show and self._rem_hwnd:
+                        wg.align_webview_child_windows(self._rem_hwnd)
+
+                self._launch(_realign_after_show, "ReminderD3DAlign")
             else:
                 self._push_rem_js("window.onReminderHidden && window.onReminderHidden()", coalesce_key="reminder")
                 wg.hide_window(self._rem_hwnd)
@@ -1356,6 +1365,8 @@ def main():
             js_api=rem_api,
             width=REMINDER_LOGICAL_W,
             height=REMINDER_LOGICAL_H,
+            x=0,
+            y=0,
             resizable=False,
             frameless=True,
             easy_drag=False,

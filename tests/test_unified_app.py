@@ -75,6 +75,7 @@ class UnifiedTests(unittest.TestCase):
         self.assertEqual([w.on_top for w in self.windows], [False, False, True, False])
         self.assertTrue(all(w.hidden and w.transparent and not w.focus for w in self.windows))
         self.assertTrue(all(not w.easy_drag for w in self.windows))
+        self.assertEqual((self.health.reminder_window.initial_x, self.health.reminder_window.initial_y), (0, 0))
         self.assertEqual(len({w.original_url for w in self.windows}), 4)
         self.assertEqual(len({w._thread for c in self.cards.values() for w in c._js_workers}), 4)
         for name, module in app.CARDS.items():
@@ -329,6 +330,30 @@ class UnifiedTests(unittest.TestCase):
                     self.assertEqual(card.get_ui_state()["effective_theme"], value)
                 self.assertEqual(popup.get_tracker_state()["effective_theme"], value)
 
+    def test_single_click_cycle_glass_theme_always_changes_effective_theme(self):
+        popup = app.health.ReminderBridgeApi(self.health)
+        bridges = [module.JsBridgeApi(self.cards[k]) for k, module in app.CARDS.items()]
+        cases = [
+            ("dark", True, "dark", "light"),
+            ("light", False, "light", "clear"),
+            ("clear", True, "clear", "dark"),
+            ("auto", True, "dark", "light"),
+            ("auto", False, "light", "clear"),
+        ]
+        for start_pref, win_dark, expected_before, expected_after in cases:
+            for idx, bridge in enumerate(bridges):
+                with self.subTest(start=start_pref, win_dark=win_dark, bridge=idx), \
+                        patch.object(app.wg, "is_windows_dark_mode", return_value=win_dark):
+                    bridge.set_glass_theme(start_pref)
+                    before = self.cards["token"].get_ui_state()["effective_theme"]
+                    self.assertEqual(before, expected_before)
+                    after = bridge.cycle_glass_theme()
+                    self.assertNotEqual(after["effective_theme"], before)
+                    self.assertEqual(after["effective_theme"], expected_after)
+                    self.assertEqual(popup.get_tracker_state()["effective_theme"], expected_after)
+                    for card in self.cards.values():
+                        self.assertEqual(card.get_ui_state()["effective_theme"], expected_after)
+
     def test_hidden_start_show_popup_and_live_avoidance(self):
         token = self.cards["token"]
         user32 = app.wg.user32
@@ -579,6 +604,51 @@ class LocalFilesTests(unittest.TestCase):
             message.LParam.ToInt64.return_value = ctypes.addressof(wp)
             hook.WndProc(message)
             self.assertEqual((wp.flags, wp.hwndInsertAfter), (flags, after))
+
+    def test_align_webview_child_windows_resets_drifted_d3d_surface(self):
+        fake = MagicMock()
+        # 101: Chrome_WidgetWin_1 (ignored), 102: aligned D3D (ignored), 103: drifted D3D (-76, -76)
+        classes = {101: "Chrome_WidgetWin_1", 102: "Intermediate D3D Window", 103: "Intermediate D3D Window"}
+        rects = {102: (989, 24, 1571, 207), 103: (913, -52, 1495, 131)}
+
+        def enum_children(_hwnd, cb, _lparam):
+            for ch in (101, 102, 103):
+                cb(ch, 0)
+            return True
+
+        def get_class(hwnd, buf, _size):
+            name = classes[hwnd.value]
+            buf.value = name
+            return len(name)
+
+        def client_to_screen(_parent, pt_ptr):
+            pt = ctypes.cast(pt_ptr, ctypes.POINTER(app.wg.POINT)).contents
+            pt.x, pt.y = 989, 24
+            return True
+
+        def get_rect(hwnd, rect_ptr):
+            r = ctypes.cast(rect_ptr, ctypes.POINTER(app.wg.RECT)).contents
+            r.left, r.top, r.right, r.bottom = rects[hwnd.value]
+            return True
+
+        fake.EnumChildWindows.side_effect = enum_children
+        fake.GetClassNameW.side_effect = get_class
+        fake.GetParent.return_value = 101
+        fake.ClientToScreen.side_effect = client_to_screen
+        fake.GetWindowRect.side_effect = get_rect
+        with patch.object(app.wg, "user32", fake):
+            self.assertEqual(app.wg.align_webview_child_windows(100), 1)
+            fake.SetWindowPos.assert_called_once()
+            args = fake.SetWindowPos.call_args.args
+            self.assertEqual((args[0].value, args[2], args[3], args[6]), (
+                103, 0, 0,
+                app.wg.SWP_NOSIZE | app.wg.SWP_NOZORDER | app.wg.SWP_NOACTIVATE | app.wg.SWP_ASYNCWINDOWPOS,
+            ))
+            fake.SetWindowPos.reset_mock()
+            with patch.object(app.wg, "align_webview_child_windows", return_value=0) as align:
+                app.wg.show_topmost_noactivate(100, 989, 24, 582, 183)
+                app.wg.show_window_at_bottom(100)
+                self.assertEqual(align.call_count, 2)
 
     def test_pointer_lifecycle_and_action_order(self):
         subprocess.run(["node", "--preserve-symlinks", "--preserve-symlinks-main",
