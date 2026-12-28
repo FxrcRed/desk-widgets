@@ -442,7 +442,7 @@
       return { day: d.day, cx, ag, dsh, cc, total: cx + ag + dsh + cc };
     });
     const maxV = Math.max(...last7.map((d) => d.total), 1);
-    const W = Math.max(180, Math.round(barsWrap.clientWidth || 256));
+    const W = Math.max(150, Math.round(barsWrap.clientWidth || 256));
     const H = Math.max(46, Math.round(barsWrap.clientHeight || 72));
     const padX = 6, padT = 6, padB = 18;
     const cw = W - padX * 2, ch = Math.max(20, H - padT - padB);

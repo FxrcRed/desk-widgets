@@ -77,7 +77,7 @@ MIN_SIZES = {
     "expanded": (640, 500),
 }
 MAX_SIZES = {
-    "compact": (620, 560),
+    "compact": (620, 920),
     "expanded": (1180, 920),
 }
 

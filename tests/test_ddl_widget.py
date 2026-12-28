@@ -71,10 +71,11 @@ class TestDdlWidget(unittest.TestCase):
 
             cfg = cs.ConfigStore(path=str(root / "ddl-widget" / "widget_config.json"))
             self.assertEqual(cfg.get("language"), "en")
-            cfg.update(x=True, compact_width=50, expanded_height=99999, glass_theme="bad", refresh_seconds=5)
+            cfg.update(x=True, compact_width=50, compact_height=566, expanded_height=99999, glass_theme="bad", refresh_seconds=5)
             snap = cfg.snapshot()
             self.assertIsNone(snap["x"])
             self.assertEqual(snap["compact_width"], cs.MIN_SIZES["compact"][0])
+            self.assertEqual(snap["compact_height"], 566)
             self.assertEqual(snap["expanded_height"], cs.MAX_SIZES["expanded"][1])
             self.assertEqual(snap["glass_theme"], "dark")
             self.assertEqual(snap["refresh_seconds"], 30)
@@ -101,8 +102,8 @@ class TestDdlWidget(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             store_path = os.path.join(td, "ddl_data.json")
             store = ds.DdlStore(path=store_path)
-            it1 = store.add_item("Design Review Deck", "2026-12-27", "Final PDF")
-            it2 = store.add_item("Release v1.2", "2027-01-01", "")
+            it1 = store.add_item("Design Review Deck", "2026-12-27", "Final PDF", category="project")
+            it2 = store.add_item("Release v1.2", "2027-01-01", "", category="billing")
             auto_ddls = [
                 {
                     "auto_key": "atlas-renderer:2027-01-06",
@@ -115,10 +116,13 @@ class TestDdlWidget(unittest.TestCase):
             merged = store.build_merged_ddls(auto_ddls, today=ref)
             self.assertEqual(len(merged), 3)
             self.assertEqual(merged[0]["id"], it1["id"])
+            self.assertEqual(merged[0]["category"], "project")
             self.assertEqual(merged[0]["urgency"], "urgent")
             self.assertEqual(merged[1]["id"], it2["id"])
+            self.assertEqual(merged[1]["category"], "billing")
             self.assertEqual(merged[1]["urgency"], "soon")
             self.assertEqual(merged[2]["id"], "auto:atlas-renderer:2027-01-06")
+            self.assertEqual(merged[2]["category"], "project")
             self.assertEqual(merged[2]["urgency"], "calm")
 
             store.toggle_done("auto:atlas-renderer:2027-01-06")

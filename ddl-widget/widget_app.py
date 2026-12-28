@@ -679,16 +679,16 @@ class WidgetController(CardRuntime):
             return True
         return False
 
-    def add_ddl(self, title: str, due_date: str, note: str = "") -> dict:
+    def add_ddl(self, title: str, due_date: str, note: str = "", category: str = "general") -> dict:
         try:
-            self.ddl_store.add_item(title, due_date, note)
+            self.ddl_store.add_item(title, due_date, note, category=category)
             return {"ok": True, "data": self._rebuild_from_cached_scan()}
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
 
-    def update_ddl(self, item_id: str, title: str, due_date: str, note: str = "") -> dict:
+    def update_ddl(self, item_id: str, title: str, due_date: str, note: str = "", category: str | None = None) -> dict:
         try:
-            ok = self.ddl_store.update_item(item_id, title, due_date, note)
+            ok = self.ddl_store.update_item(item_id, title, due_date, note, category=category)
             return {"ok": ok, "data": self._rebuild_from_cached_scan()}
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
@@ -884,11 +884,11 @@ class JsBridgeApi:
     def open_project_folder(self, project_name):
         return self._c.open_project_folder(project_name)
 
-    def add_ddl(self, title, due_date, note=""):
-        return self._c.add_ddl(title, due_date, note)
+    def add_ddl(self, title, due_date, note="", category="general"):
+        return self._c.add_ddl(title, due_date, note, category=category)
 
-    def update_ddl(self, item_id, title, due_date, note=""):
-        return self._c.update_ddl(item_id, title, due_date, note)
+    def update_ddl(self, item_id, title, due_date, note="", category=None):
+        return self._c.update_ddl(item_id, title, due_date, note, category=category)
 
     def toggle_ddl(self, item_id):
         return self._c.toggle_ddl(item_id)

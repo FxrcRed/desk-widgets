@@ -614,6 +614,90 @@ html[data-mode="expanded"] .compact-view {
   white-space: nowrap;
 }
 
+/* Flat wide compact mode: unified split glass dock (e.g. 356 x 190) */
+@media (min-width: 310px) and (max-height: 225px) {
+  html[data-mode="compact"] .widget-content {
+    padding: 11px 14px 13px;
+    gap: 6px;
+  }
+  html[data-mode="compact"] .compact-view {
+    display: grid;
+    grid-template-columns: 1.24fr 1fr;
+    grid-template-rows: auto 1fr;
+    column-gap: 0;
+    row-gap: 8px;
+    align-items: stretch;
+  }
+  html[data-mode="compact"] .compact-hero {
+    grid-column: 1 / -1;
+    padding: 0 2px;
+  }
+  html[data-mode="compact"] .hero-value {
+    font-size: 24px;
+  }
+  html[data-mode="compact"] .hero-unit {
+    font-size: 14px;
+  }
+  html[data-mode="compact"] .compact-chart-card {
+    min-height: 0;
+    border-radius: 14px 0 0 14px;
+    border-right: none;
+    background: linear-gradient(180deg, rgba(255, 245, 232, 0.08), rgba(22, 18, 20, 0.14));
+    padding: 8px 10px 6px;
+    gap: 2px;
+  }
+  html[data-mode="compact"] .compact-tools {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 9px 11px;
+    min-width: 0;
+    border-radius: 0 14px 14px 0;
+    background: linear-gradient(180deg, rgba(255, 245, 232, 0.08), rgba(22, 18, 20, 0.14));
+    border: 1px solid var(--inset-border);
+    border-left: 1px solid var(--grid-line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  }
+  html[data-mode="compact"] .compact-tools:has(> :nth-child(4)) {
+    padding: 6px 10px;
+    gap: 2px;
+  }
+  html[data-mode="compact"] .compact-tools:has(> :nth-child(4)) .tool-row {
+    row-gap: 2px;
+    font-size: 10px;
+  }
+  html[data-theme="light"][data-mode="compact"] .compact-chart-card,
+  html[data-theme="light"][data-mode="compact"] .compact-tools {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.16));
+  }
+  html[data-theme="clear"][data-mode="compact"] .compact-chart-card,
+  html[data-theme="clear"][data-mode="compact"] .compact-tools {
+    background: var(--pill-bg);
+  }
+  html[data-mode="compact"] .tool-row {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    column-gap: 4px;
+    row-gap: 3px;
+    font-size: 10.5px;
+  }
+  html[data-mode="compact"] .tool-name {
+    gap: 5px;
+    min-width: 0;
+  }
+  html[data-mode="compact"] .tool-pct {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 10.5px;
+  }
+  html[data-mode="compact"] .tool-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 4.5px;
+  }
+}
+
 /* ==== EXPANDED VIEW ==== */
 .expanded-view {
   flex: 1;

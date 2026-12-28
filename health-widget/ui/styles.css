@@ -648,6 +648,108 @@ html[data-theme="light"] .done-chip.done {
   font-size: var(--fs-body);
   min-height: 18px;
 }
+
+/* Flat wide compact mode: unified split glass dock (e.g. 356 x 186) */
+@media (min-width: 310px) and (max-height: 225px) {
+  html[data-mode="compact"] .widget-content {
+    padding: 11px 14px 13px;
+    gap: 6px;
+  }
+  html[data-mode="compact"] .compact-view {
+    display: grid;
+    grid-template-columns: 1.24fr 1fr;
+    grid-template-rows: auto 1fr;
+    column-gap: 0;
+    row-gap: 8px;
+    align-items: stretch;
+  }
+  html[data-mode="compact"] .compact-hero {
+    grid-column: 1 / -1;
+    padding: 0 2px;
+  }
+  html[data-mode="compact"] .hero-plan-title {
+    font-size: 23px;
+    line-height: 1.15;
+  }
+  html[data-mode="compact"] .done-chip {
+    padding: 3.5px 11px;
+  }
+  html[data-mode="compact"] .compact-timer-card {
+    min-height: 0;
+    border-radius: 14px 0 0 14px;
+    border-right: none;
+    background: linear-gradient(180deg, rgba(255, 245, 232, 0.08), rgba(22, 18, 20, 0.14));
+    padding: 8px 11px 9px;
+    gap: 6px;
+    justify-content: center;
+  }
+  html[data-mode="compact"] .card-mini-head {
+    min-height: 16px;
+  }
+  html[data-mode="compact"] .timer-big {
+    font-size: 25px;
+  }
+  html[data-mode="compact"] .compact-bottom-rows {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    gap: 6px;
+    padding: 8px 11px;
+    min-width: 0;
+    border-radius: 0 14px 14px 0;
+    background: linear-gradient(180deg, rgba(255, 245, 232, 0.08), rgba(22, 18, 20, 0.14));
+    border: 1px solid var(--inset-border);
+    border-left: 1px solid var(--grid-line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  }
+  html[data-theme="light"][data-mode="compact"] .compact-timer-card,
+  html[data-theme="light"][data-mode="compact"] .compact-bottom-rows {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.16));
+  }
+  html[data-theme="clear"][data-mode="compact"] .compact-timer-card,
+  html[data-theme="clear"][data-mode="compact"] .compact-bottom-rows {
+    background: var(--pill-bg);
+  }
+  html[data-mode="compact"] .pelvic-row {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    column-gap: 4px;
+    row-gap: 5px;
+    font-size: 11px;
+  }
+  html[data-mode="compact"] .row-val {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 11px;
+  }
+  html[data-mode="compact"] .pelvic-segs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 4px;
+  }
+  html[data-mode="compact"] .p-seg {
+    height: 5px;
+  }
+  html[data-mode="compact"] .note-row {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    font-size: 11px;
+    padding-top: 7px;
+    border-top: 1px solid var(--grid-line);
+    min-height: 0;
+  }
+  html[data-mode="compact"] .note-row-right {
+    padding-left: 13px;
+    font-size: 10.5px;
+    color: var(--muted);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .note-row-left {
   display: flex;
   align-items: center;

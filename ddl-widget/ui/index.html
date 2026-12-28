@@ -120,13 +120,20 @@
             </div>
 
             <form id="ddl-form" class="ddl-form" autocomplete="off">
-              <input
-                id="ddl-title-input"
-                class="glass-input"
-                type="text"
-                maxlength="80"
-                placeholder="New deadline (e.g. Design Review / Release v1.2)"
-              />
+              <div class="ddl-form-row">
+                <input
+                  id="ddl-title-input"
+                  class="glass-input title-input"
+                  type="text"
+                  maxlength="80"
+                  placeholder="New deadline (e.g. Design Review / Release v1.2)"
+                />
+                <select id="ddl-category-input" class="glass-input cat-select" aria-label="Category">
+                  <option value="project">项目 · 竞赛</option>
+                  <option value="billing">套餐 · 赠金</option>
+                  <option value="general">其他事项</option>
+                </select>
+              </div>
               <div class="ddl-form-row">
                 <input id="ddl-date-input" class="glass-input date-input" type="date" />
                 <input

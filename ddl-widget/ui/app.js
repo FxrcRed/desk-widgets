@@ -304,10 +304,30 @@
   const ddlForm = document.getElementById("ddl-form");
   const titleInput = document.getElementById("ddl-title-input");
   const dateInput = document.getElementById("ddl-date-input");
+  const catInput = document.getElementById("ddl-category-input");
   const noteInput = document.getElementById("ddl-note-input");
   const submitBtn = document.getElementById("ddl-submit-btn");
   const cancelBtn = document.getElementById("ddl-cancel-btn");
   const formErr = document.getElementById("ddl-form-err");
+
+  const CATEGORY_META = {
+    billing: { zh: "套餐 · 赠金", en: "Plans & Credits" },
+    project: { zh: "项目 · 竞赛", en: "Projects & Contests" },
+    general: { zh: "其他事项", en: "General" },
+  };
+
+  function categoryLabel(cat) {
+    const meta = CATEGORY_META[cat] || CATEGORY_META.general;
+    return isEn() ? meta.en : meta.zh;
+  }
+
+  function syncCategorySelectLabels() {
+    if (!catInput) return;
+    for (const opt of catInput.options) {
+      const lbl = categoryLabel(opt.value);
+      if (opt.text !== lbl) opt.text = lbl;
+    }
+  }
 
   dateInput.value = defaultDueDateIso(7);
 
@@ -325,6 +345,7 @@
     editingDdlId = null;
     titleInput.value = "";
     dateInput.value = defaultDueDateIso(7);
+    if (catInput) catInput.value = "project";
     noteInput.value = "";
     cancelBtn.hidden = true;
     submitBtn.textContent = tr("+ 添加", "+ Add");
@@ -335,6 +356,7 @@
     editingDdlId = item.id;
     titleInput.value = item.title || "";
     dateInput.value = item.due_date || defaultDueDateIso(7);
+    if (catInput) catInput.value = CATEGORY_META[item.category] ? item.category : "general";
     noteInput.value = item.note || "";
     cancelBtn.hidden = false;
     submitBtn.textContent = tr("保存", "Save");
@@ -349,6 +371,7 @@
     if (submitBtn.disabled) return;
     const title = titleInput.value.trim();
     const due = dateInput.value.trim();
+    const category = catInput ? catInput.value : "general";
     const note = noteInput.value.trim();
     if (!title) {
       showFormError(tr("请先填写事项名称", "Please enter a title"));
@@ -367,12 +390,13 @@
     submitBtn.disabled = true;
     try {
       const res = editingDdlId
-        ? await a.update_ddl(editingDdlId, title, due, note)
-        : await a.add_ddl(title, due, note);
+        ? await a.update_ddl(editingDdlId, title, due, note, category)
+        : await a.add_ddl(title, due, note, category);
       if (res && res.ok) {
         if (res?.data) window.onWidgetData(res.data);
         if (editingDdlId === submittedId && title === titleInput.value.trim() &&
-            due === dateInput.value && note === noteInput.value.trim()) resetDdlForm();
+            due === dateInput.value && note === noteInput.value.trim() &&
+            (!catInput || category === catInput.value)) resetDdlForm();
       } else {
         showFormError((res && res.error) || tr("保存失败", "Could not save"));
       }
@@ -584,6 +608,7 @@
       "新增截止事项（如：投简历 / 打印展板）",
       "New deadline (e.g. Design Review / Release v1.2)"
     );
+    syncCategorySelectLabels();
     noteInput.placeholder = tr("备注", "Note");
     submitBtn.textContent = editingDdlId ? tr("保存", "Save") : tr("+ 添加", "+ Add");
     cancelBtn.textContent = tr("取消", "Cancel");
@@ -596,6 +621,27 @@
     if (urg === "soon") return "warn";
     if (urg === "done") return "ok";
     return "calm";
+  }
+
+  function formatCompactSub(item) {
+    return String(item.due_date || "").slice(5, 10);
+  }
+
+  function groupDdlsByCategory(items) {
+    const buckets = new Map();
+    for (const item of items) {
+      const cat = CATEGORY_META[item.category] ? item.category : "general";
+      if (!buckets.has(cat)) buckets.set(cat, []);
+      buckets.get(cat).push(item);
+    }
+    const groups = Array.from(buckets.entries()).map(([cat, list]) => ({
+      cat,
+      items: list,
+      minDays: Math.min(...list.map((x) => (typeof x.days_left === "number" ? x.days_left : 9999))),
+    }));
+    const order = { project: 0, billing: 1, general: 2 };
+    groups.sort((a, b) => a.minDays - b.minDays || (order[a.cat] ?? 9) - (order[b.cat] ?? 9));
+    return groups;
   }
 
   function renderCompact() {
@@ -616,39 +662,49 @@
     }
 
     const activeDdls = (widgetData.ddls || []).filter((d) => !d.done);
-    const shown = activeDdls.slice(0, 3);
-    const extraCount = Math.max(0, activeDdls.length - shown.length);
     moreBtn.textContent =
-      extraCount > 0 ? tr(`还有 +${extraCount} 项 ↗`, `+${extraCount} more ↗`) : tr("+ 新建", "+ New");
+      activeDdls.length > 0 ? tr(`共 ${activeDdls.length} 项 · + 新建`, `${activeDdls.length} · + New`) : tr("+ 新建", "+ New");
 
-    let html = shown
-      .map((item) => {
-        const badge = isEn() ? item.badge_en : item.badge_zh;
-        const dotCls = urgencyDotClass(item.urgency);
-        return `
-          <div class="c-ddl-row" title="${escapeHtml(item.due_date)}${item.note ? " · " + escapeHtml(item.note) : ""}">
-            <div class="c-ddl-left">
-              <span class="dot ${dotCls}"></span>
-              <span class="c-ddl-title">${escapeHtml(item.title)}</span>
-            </div>
-            <span class="ddl-pill tone-${escapeHtml(item.urgency)}">${escapeHtml(badge)}</span>
-          </div>
-        `;
-      })
-      .join("");
-
-    if (shown.length < 3) {
-      html += `
+    if (!activeDdls.length) {
+      ddlBox.innerHTML = `
         <button class="c-add-placeholder" data-compact-add="1" type="button">
-          ${escapeHtml(
-            shown.length === 0
-              ? tr("+ 点击添加第一个截止日期", "+ Add your first deadline")
-              : tr("+ 添加截止日期", "+ Add deadline")
-          )}
+          ${escapeHtml(tr("+ 点击添加第一个截止日期", "+ Add your first deadline"))}
         </button>
       `;
+    } else {
+      const groups = groupDdlsByCategory(activeDdls);
+      const showGroupHeaders = groups.length > 1 || groups[0].cat !== "general";
+      ddlBox.innerHTML = groups
+        .map((grp) => {
+          const rowsHtml = grp.items
+            .map((item) => {
+              const badge = isEn() ? item.badge_en : item.badge_zh;
+              const dotCls = urgencyDotClass(item.urgency);
+              const subText = formatCompactSub(item);
+              return `
+                <div class="c-ddl-row" title="${escapeHtml(item.due_date)}${item.note ? " · " + escapeHtml(item.note) : ""}">
+                  <div class="c-ddl-left">
+                    <span class="dot ${dotCls}"></span>
+                    <span class="c-ddl-title">${escapeHtml(item.title)}</span>
+                  </div>
+                  <div class="c-ddl-right">
+                    <span class="c-ddl-sub">${escapeHtml(subText)}</span>
+                    <span class="ddl-pill tone-${escapeHtml(item.urgency)}">${escapeHtml(badge)}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+          const headHtml = showGroupHeaders
+            ? `<div class="c-ddl-group-head">
+                 <span class="c-ddl-group-title"><span class="c-ddl-group-dot cat-${escapeHtml(grp.cat)}"></span>${escapeHtml(categoryLabel(grp.cat))}</span>
+                 <span class="c-ddl-group-count">${grp.items.length}</span>
+               </div>`
+            : "";
+          return `<div class="c-ddl-group">${headHtml}${rowsHtml}</div>`;
+        })
+        .join("");
     }
-    ddlBox.innerHTML = html;
 
     const health = widgetData.health || {};
     const tone = health.tone || "ok";
@@ -730,7 +786,7 @@
     updateRows(listEl, filtered, item => item.id, item => {
         const badge = isEn() ? item.badge_en : item.badge_zh;
         const srcTag = item.source === "auto" ? tr("自动同步", "Auto") : "";
-        const metaParts = [item.due_date];
+        const metaParts = [categoryLabel(item.category), item.due_date];
         if (srcTag) metaParts.push(srcTag);
         if (item.note) metaParts.push(item.note);
         return `

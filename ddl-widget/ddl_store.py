@@ -8,6 +8,12 @@ import uuid
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DDL_DATA_PATH = os.path.join(APP_DIR, "ddl_data.json")
+VALID_CATEGORIES = ("project", "billing", "general")
+
+
+def _normalize_category(raw: str | None, default: str = "general") -> str:
+    s = str(raw or "").strip().lower()
+    return s if s in VALID_CATEGORIES else default
 
 
 def _parse_iso_date(raw: str) -> date | None:
@@ -123,11 +129,14 @@ class DdlStore:
                 if isinstance(ov, dict):
                     for k, v in ov.items():
                         if isinstance(k, str) and isinstance(v, dict):
-                            clean_ov[k] = {
+                            entry = {
                                 "title": str(v.get("title", "")).strip()[:80],
                                 "due_date": str(v.get("due_date", "")).strip()[:10],
                                 "note": str(v.get("note", "")).strip()[:140],
                             }
+                            if v.get("category") in VALID_CATEGORIES:
+                                entry["category"] = v["category"]
+                            clean_ov[k] = entry
                 self.data["auto_overrides"] = clean_ov
                 self._file_sig = sig
                 return True
@@ -170,6 +179,7 @@ class DdlStore:
                 "title": title,
                 "due_date": due_raw,
                 "note": str(it.get("note", "")).strip()[:140],
+                "category": _normalize_category(it.get("category"), "general"),
                 "done": bool(it.get("done", False)),
                 "created_at": str(it.get("created_at", "")).strip() or datetime.now().isoformat(timespec="seconds"),
             })
@@ -192,7 +202,7 @@ class DdlStore:
                     pass
                 raise
 
-    def add_item(self, title: str, due_date: str, note: str = "") -> dict:
+    def add_item(self, title: str, due_date: str, note: str = "", category: str = "general") -> dict:
         clean_title = str(title or "").strip()[:80]
         clean_due = str(due_date or "").strip()[:10]
         if not clean_title:
@@ -204,6 +214,7 @@ class DdlStore:
             "title": clean_title,
             "due_date": clean_due,
             "note": str(note or "").strip()[:140],
+            "category": _normalize_category(category, "general"),
             "done": False,
             "created_at": datetime.now().isoformat(timespec="seconds"),
         }
@@ -213,7 +224,7 @@ class DdlStore:
             self.save()
         return dict(item)
 
-    def update_item(self, item_id: str, title: str, due_date: str, note: str = "") -> bool:
+    def update_item(self, item_id: str, title: str, due_date: str, note: str = "", category: str | None = None) -> bool:
         clean_id = str(item_id or "").strip()
         clean_title = str(title or "").strip()[:80]
         clean_due = str(due_date or "").strip()[:10]
@@ -225,11 +236,17 @@ class DdlStore:
             self.reload_if_changed()
             if clean_id.startswith("auto:"):
                 auto_key = clean_id[5:]
-                self.data["auto_overrides"][auto_key] = {
+                prev_cat = self.data["auto_overrides"].get(auto_key, {}).get("category")
+                entry = {
                     "title": clean_title,
                     "due_date": clean_due,
                     "note": clean_note,
                 }
+                if category is not None and str(category).strip():
+                    entry["category"] = _normalize_category(category, "project")
+                elif prev_cat in VALID_CATEGORIES:
+                    entry["category"] = prev_cat
+                self.data["auto_overrides"][auto_key] = entry
                 self.save()
                 return True
             for it in self.data["items"]:
@@ -237,6 +254,8 @@ class DdlStore:
                     it["title"] = clean_title
                     it["due_date"] = clean_due
                     it["note"] = clean_note
+                    if category is not None and str(category).strip():
+                        it["category"] = _normalize_category(category, it.get("category", "general"))
                     self.save()
                     return True
         return False
@@ -333,6 +352,7 @@ class DdlStore:
                 "id": f"auto:{key}",
                 "source": "auto",
                 "project": ad.get("project", ""),
+                "category": _normalize_category(ov.get("category") or ad.get("category"), "project"),
                 "title": title,
                 "due_date": due_date,
                 "note": note,
@@ -346,6 +366,7 @@ class DdlStore:
                 "id": it["id"],
                 "source": "manual",
                 "project": "",
+                "category": _normalize_category(it.get("category"), "general"),
                 "title": it["title"],
                 "due_date": it["due_date"],
                 "note": it["note"],
