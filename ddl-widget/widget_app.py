@@ -732,6 +732,7 @@ class WidgetController(CardRuntime):
             try:
                 if force_wallpaper:
                     self._refresh_wallpaper(force=True)
+                self.ddl_store.reload_if_changed()
                 scan = scan_projects(self.projects_root, muted_projects=self.ddl_store.muted_projects(),
                                      stop_event=self._stop_event)
                 if self._stop_event.is_set():
@@ -747,6 +748,16 @@ class WidgetController(CardRuntime):
             self._push_data()
             self._push_state()
             return self.latest_data
+
+    def _poll_external_ddl_changes(self) -> bool:
+        before_muted = self.ddl_store.muted_projects()
+        if not self.ddl_store.reload_if_changed():
+            return False
+        if self.ddl_store.muted_projects() != before_muted:
+            self.refresh_sync(force_wallpaper=False)
+        else:
+            self._rebuild_from_cached_scan()
+        return True
 
     def refresh_async(self, force_wallpaper=False):
         with self._refresh_flag_lock:
@@ -771,9 +782,27 @@ class WidgetController(CardRuntime):
         except Exception as exc:
             _log_error(f"Initial background refresh error: {exc}")
         while not self._stop_event.is_set():
-            interval = int(self.config.get("refresh_seconds", 120))
-            if self._stop_event.wait(interval):
-                break
+            interval = max(1, int(self.config.get("refresh_seconds", 120)))
+            deadline = time.monotonic() + interval
+            full_refreshed = False
+            while not self._stop_event.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if self._stop_event.wait(min(2.0, remaining)):
+                    return
+                try:
+                    before_muted = self.ddl_store.muted_projects()
+                    if self.ddl_store.reload_if_changed():
+                        if self.ddl_store.muted_projects() != before_muted:
+                            self.refresh_sync(force_wallpaper=False)
+                            full_refreshed = True
+                            break
+                        self._rebuild_from_cached_scan()
+                except Exception as exc:
+                    _log_error(f"External DDL reload error: {exc}")
+            if full_refreshed or self._stop_event.is_set():
+                continue
             try:
                 self.refresh_sync(force_wallpaper=False)
             except Exception as exc:

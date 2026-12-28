@@ -187,6 +187,49 @@ class TestDdlWidget(unittest.TestCase):
             local_proj = next(p for p in res2["projects"] if p["project"] == "local-sketch")
             self.assertFalse(local_proj["needs_slim"])
 
+    def test_06_external_ddl_reload_and_write_preservation(self):
+        ref = date(2026, 12, 28)
+        with tempfile.TemporaryDirectory() as td:
+            store_path = Path(td) / "ddl_data.json"
+            store = ds.DdlStore(path=str(store_path))
+            it1 = store.add_item("Initial Task", "2027-01-10", "first")
+            self.assertFalse(store.reload_if_changed())
+
+            # External writer appends a new item directly to ddl_data.json
+            payload = json.loads(store_path.read_text(encoding="utf-8"))
+            payload["items"].append({
+                "id": "m_ext_001",
+                "title": "External AI Added Task",
+                "due_date": "2027-01-24",
+                "note": "added without restart",
+                "done": False,
+                "created_at": "2026-12-28T19:30:00",
+            })
+            store_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.assertTrue(store.reload_if_changed())
+            self.assertFalse(store.reload_if_changed())
+            ids = [d["id"] for d in store.build_merged_ddls([], today=ref)]
+            self.assertEqual(ids, [it1["id"], "m_ext_001"])
+
+            # Partial / corrupted external write must keep existing valid data and retry once fixed
+            store_path.write_text("{broken json", encoding="utf-8")
+            self.assertFalse(store.reload_if_changed())
+            self.assertEqual([d["id"] for d in store.build_merged_ddls([], today=ref)], [it1["id"], "m_ext_001"])
+
+            payload["items"].append({
+                "id": "m_ext_002",
+                "title": "Second External Task",
+                "due_date": "2027-01-25",
+                "note": "",
+                "done": False,
+                "created_at": "2026-12-28T19:31:00",
+            })
+            store_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            # UI mutation before explicit poll must reload first and preserve external item
+            it3 = store.add_item("UI Added Task", "2027-01-26", "")
+            saved = json.loads(store_path.read_text(encoding="utf-8"))
+            self.assertEqual([x["id"] for x in saved["items"]], [it1["id"], "m_ext_001", "m_ext_002", it3["id"]])
+
 
 if __name__ == "__main__":
     unittest.main()

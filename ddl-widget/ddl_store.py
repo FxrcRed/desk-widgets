@@ -86,6 +86,7 @@ class DdlStore:
     def __init__(self, path: str = DDL_DATA_PATH):
         self.path = path
         self._lock = threading.RLock()
+        self._file_sig: tuple[int, int] | None = None
         self.data = {
             "version": 1,
             "items": [],
@@ -96,30 +97,49 @@ class DdlStore:
         }
         self.load()
 
-    def load(self):
+    def _stat_sig(self) -> tuple[int, int] | None:
+        try:
+            st = os.stat(self.path)
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def load(self) -> bool:
         with self._lock:
-            if os.path.isfile(self.path):
-                try:
-                    with open(self.path, "r", encoding="utf-8-sig") as f:
-                        raw = json.load(f)
-                    if isinstance(raw, dict):
-                        self.data["items"] = self._sanitize_items(raw.get("items", []))
-                        self.data["done_auto_keys"] = self._sanitize_str_list(raw.get("done_auto_keys", []))
-                        self.data["hidden_auto_keys"] = self._sanitize_str_list(raw.get("hidden_auto_keys", []))
-                        self.data["muted_projects"] = self._sanitize_str_list(raw.get("muted_projects", []))
-                        ov = raw.get("auto_overrides", {})
-                        if isinstance(ov, dict):
-                            clean_ov = {}
-                            for k, v in ov.items():
-                                if isinstance(k, str) and isinstance(v, dict):
-                                    clean_ov[k] = {
-                                        "title": str(v.get("title", "")).strip()[:80],
-                                        "due_date": str(v.get("due_date", "")).strip()[:10],
-                                        "note": str(v.get("note", "")).strip()[:140],
-                                    }
-                            self.data["auto_overrides"] = clean_ov
-                except Exception:
-                    pass
+            sig = self._stat_sig()
+            if sig is None:
+                return False
+            try:
+                with open(self.path, "r", encoding="utf-8-sig") as f:
+                    raw = json.load(f)
+                if not isinstance(raw, dict):
+                    return False
+                self.data["items"] = self._sanitize_items(raw.get("items", []))
+                self.data["done_auto_keys"] = self._sanitize_str_list(raw.get("done_auto_keys", []))
+                self.data["hidden_auto_keys"] = self._sanitize_str_list(raw.get("hidden_auto_keys", []))
+                self.data["muted_projects"] = self._sanitize_str_list(raw.get("muted_projects", []))
+                ov = raw.get("auto_overrides", {})
+                clean_ov = {}
+                if isinstance(ov, dict):
+                    for k, v in ov.items():
+                        if isinstance(k, str) and isinstance(v, dict):
+                            clean_ov[k] = {
+                                "title": str(v.get("title", "")).strip()[:80],
+                                "due_date": str(v.get("due_date", "")).strip()[:10],
+                                "note": str(v.get("note", "")).strip()[:140],
+                            }
+                self.data["auto_overrides"] = clean_ov
+                self._file_sig = sig
+                return True
+            except Exception:
+                return False
+
+    def reload_if_changed(self) -> bool:
+        with self._lock:
+            sig = self._stat_sig()
+            if sig is None or sig == self._file_sig:
+                return False
+            return self.load()
 
     @staticmethod
     def _sanitize_str_list(vals) -> list[str]:
@@ -163,6 +183,7 @@ class DdlStore:
                 with open(tmp, "w", encoding="utf-8") as f:
                     json.dump(self.data, f, ensure_ascii=False, indent=2)
                 os.replace(tmp, self.path)
+                self._file_sig = self._stat_sig()
             except Exception:
                 try:
                     if os.path.exists(tmp):
@@ -187,6 +208,7 @@ class DdlStore:
             "created_at": datetime.now().isoformat(timespec="seconds"),
         }
         with self._lock:
+            self.reload_if_changed()
             self.data["items"].append(item)
             self.save()
         return dict(item)
@@ -200,6 +222,7 @@ class DdlStore:
             raise ValueError("事项名称或日期格式无效")
 
         with self._lock:
+            self.reload_if_changed()
             if clean_id.startswith("auto:"):
                 auto_key = clean_id[5:]
                 self.data["auto_overrides"][auto_key] = {
@@ -221,6 +244,7 @@ class DdlStore:
     def toggle_done(self, item_id: str) -> bool:
         clean_id = str(item_id or "").strip()
         with self._lock:
+            self.reload_if_changed()
             if clean_id.startswith("auto:"):
                 auto_key = clean_id[5:]
                 done_list = self.data["done_auto_keys"]
@@ -240,6 +264,7 @@ class DdlStore:
     def delete_item(self, item_id: str) -> bool:
         clean_id = str(item_id or "").strip()
         with self._lock:
+            self.reload_if_changed()
             if clean_id.startswith("auto:"):
                 auto_key = clean_id[5:]
                 if auto_key not in self.data["hidden_auto_keys"]:
@@ -255,6 +280,7 @@ class DdlStore:
 
     def restore_hidden_auto(self) -> int:
         with self._lock:
+            self.reload_if_changed()
             count = len(self.data["hidden_auto_keys"])
             if count:
                 self.data["hidden_auto_keys"] = []
@@ -270,6 +296,7 @@ class DdlStore:
         if not p:
             return False
         with self._lock:
+            self.reload_if_changed()
             lst = self.data["muted_projects"]
             if p in lst:
                 lst.remove(p)

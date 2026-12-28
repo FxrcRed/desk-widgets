@@ -38,4 +38,40 @@ If pyw = "" Then
   pyw = "pythonw.exe"
 End If
 
-shell.Run """" & pyw & """ """ & appPath & """", 0, False
+Function LaunchDetached(exePath, scriptPath, workDir)
+  On Error Resume Next
+  Dim svc, folder, td, act, task, taskName, runErr
+  LaunchDetached = False
+  Set svc = CreateObject("Schedule.Service")
+  If Err.Number <> 0 Then Exit Function
+  svc.Connect
+  If Err.Number <> 0 Then Exit Function
+  Set folder = svc.GetFolder("\")
+  Set td = svc.NewTask(0)
+  td.Principal.LogonType = 3
+  td.Settings.Enabled = True
+  td.Settings.AllowDemandStart = True
+  td.Settings.ExecutionTimeLimit = "PT0S"
+  td.Settings.DisallowStartIfOnBatteries = False
+  td.Settings.StopIfGoingOnBatteries = False
+  td.Settings.StartWhenAvailable = False
+  td.Settings.MultipleInstances = 0
+  td.Settings.Priority = 4
+  Set act = td.Actions.Create(0)
+  act.Path = exePath
+  act.Arguments = """" & scriptPath & """"
+  act.WorkingDirectory = workDir
+  Randomize
+  taskName = "DeskWidgets_Launch_" & CLng(Timer * 100) & "_" & Int(Rnd * 100000)
+  Set task = folder.RegisterTaskDefinition(taskName, td, 6, "", "", 3)
+  If Err.Number <> 0 Then Exit Function
+  task.Run ""
+  runErr = Err.Number
+  Err.Clear
+  folder.DeleteTask taskName, 0
+  LaunchDetached = (runErr = 0)
+End Function
+
+If Not LaunchDetached(pyw, appPath, scriptDir) Then
+  shell.Run """" & pyw & """ """ & appPath & """", 0, False
+End If

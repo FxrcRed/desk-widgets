@@ -296,6 +296,73 @@ class UnifiedTests(unittest.TestCase):
         self.assertGreater(second["data_seq"], first["data_seq"])
         self.assertIn(json.dumps(second, ensure_ascii=False), push.call_args.args[0])
 
+    def test_ddl_external_file_change_hot_reloads_without_restart(self):
+        from desk_core.ddl.ddl_store import DdlStore
+
+        card = self.cards["ddl"]
+        store_path = self.root / "ddl_data.json"
+        card.ddl_store = DdlStore(path=str(store_path))
+        card._last_scan = project_scanner.scan_projects(self.root, aliases={})
+        card._rebuild_from_cached_scan()
+        seq0 = card.latest_data["data_seq"]
+        self.assertEqual(card.latest_data["ddls"], [])
+
+        store_path.write_text(json.dumps({
+            "version": 1,
+            "items": [{
+                "id": "m_hot_001",
+                "title": "Hot Reloaded DDL",
+                "due_date": "2027-01-24",
+                "note": "live",
+                "done": False,
+                "created_at": "2026-12-28T19:30:00",
+            }],
+            "done_auto_keys": [],
+            "hidden_auto_keys": [],
+            "auto_overrides": {},
+            "muted_projects": [],
+        }, ensure_ascii=False), encoding="utf-8")
+
+        with patch.object(card, "refresh_sync") as full_refresh, patch.object(card, "_push_js") as push:
+            self.assertTrue(card._poll_external_ddl_changes())
+            full_refresh.assert_not_called()
+            push.assert_called_once()
+        self.assertGreater(card.latest_data["data_seq"], seq0)
+        self.assertEqual([d["id"] for d in card.latest_data["ddls"]], ["m_hot_001"])
+        self.assertFalse(card._poll_external_ddl_changes())
+
+        # External mute change must trigger a full project rescan
+        raw = json.loads(store_path.read_text(encoding="utf-8"))
+        raw["muted_projects"] = ["demo-proj"]
+        store_path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+        with patch.object(card, "refresh_sync") as full_refresh:
+            self.assertTrue(card._poll_external_ddl_changes())
+            full_refresh.assert_called_once_with(force_wallpaper=False)
+
+    def test_launchers_use_detached_task_scheduler_with_fallback(self):
+        vbs_files = [
+            ROOT / "launch_desk_widgets.vbs",
+            ROOT / "launch_widget.vbs",
+            ROOT / "ddl-widget" / "launch_widget.vbs",
+            ROOT / "health-widget" / "launch_widget.vbs",
+        ]
+        bat_files = [
+            ROOT / "start_desk_widgets.bat",
+            ROOT / "start_widget.bat",
+            ROOT / "ddl-widget" / "start_widget.bat",
+            ROOT / "health-widget" / "start_widget.bat",
+        ]
+        for path in vbs_files:
+            text = path.read_text(encoding="utf-8")
+            for token in ('CreateObject("Schedule.Service")', 'ExecutionTimeLimit = "PT0S"',
+                          "Priority = 4", "DeleteTask", "shell.Run"):
+                self.assertIn(token, text, str(path))
+        for path in bat_files:
+            text = path.read_text(encoding="utf-8")
+            for token in ("Schedule.Service", "ExecutionTimeLimit='PT0S'",
+                          "Priority=4", "DeleteTask", "if errorlevel 1 start"):
+                self.assertIn(token, text, str(path))
+
     def test_glass_themes_on_all_bridges(self):
         theme = item(self.host.tray._build_menu(), "Glass Theme").submenu
         self.assertEqual([i.text for i in theme], ["Dark", "Light", "Clear", "Auto"])
