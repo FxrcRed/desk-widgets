@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
-  --radius-shell: 22px;
-  --radius-card: 15px;
+  --radius-shell: 18px;
+  --radius-card: 14px;
   --radius-pill: 999px;
 
   /* Unified 3-tier Apple typography scale */
@@ -17,58 +17,58 @@
   --c-orange: #FF9F0A;
   --c-red: #FF453A;
 
-  --tone-ok-bg: rgba(48, 209, 88, 0.16);
-  --tone-ok-bd: rgba(48, 209, 88, 0.42);
+  --tone-ok-bg: rgba(48, 209, 88, 0.14);
+  --tone-ok-bd: rgba(48, 209, 88, 0.28);
   --tone-ok-fg: #54E37A;
 
-  --tone-calm-bg: rgba(10, 132, 255, 0.18);
-  --tone-calm-bd: rgba(10, 132, 255, 0.46);
-  --tone-calm-fg: #66B2FF;
+  --tone-calm-bg: rgba(255, 255, 255, 0.065);
+  --tone-calm-bd: transparent;
+  --tone-calm-fg: rgba(235, 238, 248, 0.68);
 
   --tone-warn-bg: rgba(255, 159, 10, 0.18);
-  --tone-warn-bd: rgba(255, 159, 10, 0.48);
+  --tone-warn-bd: transparent;
   --tone-warn-fg: #FFB84D;
 
-  --tone-danger-bg: rgba(255, 69, 58, 0.20);
-  --tone-danger-bd: rgba(255, 69, 58, 0.52);
+  --tone-danger-bg: rgba(255, 69, 58, 0.22);
+  --tone-danger-bd: transparent;
   --tone-danger-fg: #FF7B73;
 
-  --tone-muted-bg: rgba(255, 255, 255, 0.09);
-  --tone-muted-bd: rgba(255, 255, 255, 0.18);
-  --tone-muted-fg: rgba(242, 244, 252, 0.76);
+  --tone-muted-bg: rgba(255, 255, 255, 0.06);
+  --tone-muted-bd: rgba(255, 255, 255, 0.09);
+  --tone-muted-fg: rgba(232, 236, 246, 0.56);
 
-  /* Clean colorless translucent iOS Liquid Glass */
+  /* Smoked obsidian Liquid Glass (Dark) */
   --glass-tint: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(28, 30, 36, 0.26) 48%,
-    rgba(255, 255, 255, 0.08) 100%
+    rgba(20, 22, 28, 0.42) 0%,
+    rgba(14, 16, 22, 0.56) 52%,
+    rgba(22, 24, 30, 0.40) 100%
   );
-  --inset-bg: linear-gradient(160deg, rgba(255, 245, 232, 0.08), rgba(22, 18, 20, 0.15));
-  --inset-border: rgba(255, 255, 255, 0.20);
-  --row-bg: rgba(255, 255, 255, 0.06);
-  --row-hover: rgba(255, 255, 255, 0.12);
-  --input-bg: rgba(14, 16, 22, 0.34);
-  --input-focus-bd: rgba(10, 132, 255, 0.75);
+  --inset-bg: rgba(255, 255, 255, 0.032);
+  --inset-border: rgba(255, 255, 255, 0.075);
+  --row-bg: rgba(255, 255, 255, 0.03);
+  --row-hover: rgba(255, 255, 255, 0.065);
+  --input-bg: rgba(12, 14, 20, 0.44);
+  --input-focus-bd: rgba(10, 132, 255, 0.72);
 
-  --pill-bg: rgba(255, 245, 232, 0.12);
-  --pill-hover: rgba(255, 255, 255, 0.24);
-  --seg-bg: rgba(255, 255, 255, 0.08);
-  --pill-active-bg: rgba(255, 255, 255, 0.24);
-  --seg-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 1px 3px rgba(0, 0, 0, 0.18);
+  --pill-bg: rgba(255, 255, 255, 0.075);
+  --pill-hover: rgba(255, 255, 255, 0.16);
+  --seg-bg: rgba(255, 255, 255, 0.055);
+  --pill-active-bg: rgba(255, 255, 255, 0.16);
+  --seg-active-shadow: none;
 
   --fg: #ffffff;
-  --fg-soft: rgba(255, 255, 255, 0.91);
-  --muted: rgba(242, 244, 252, 0.76);
-  --text-shield: 0 0.5px 1.5px rgba(0, 0, 0, 0.22);
+  --fg-soft: rgba(255, 255, 255, 0.88);
+  --muted: rgba(232, 236, 246, 0.48);
+  --text-shield: none;
 
-  --rim-top: rgba(255, 255, 255, 0.68);
-  --rim-side: rgba(255, 255, 255, 0.28);
-  --rim-bottom: rgba(255, 255, 255, 0.24);
-  --sheen-color: rgba(255, 255, 255, 0.26);
-  --grid-line: rgba(235, 235, 245, 0.16);
-  --ctx-bg: rgba(28, 28, 30, 0.88);
-  --wp-fallback: rgba(28, 30, 38, 0.76);
+  --rim-top: rgba(255, 255, 255, 0.42);
+  --rim-side: rgba(255, 255, 255, 0.24);
+  --rim-bottom: rgba(255, 255, 255, 0.22);
+  --sheen-color: rgba(255, 255, 255, 0.20);
+  --grid-line: rgba(255, 255, 255, 0.08);
+  --ctx-bg: rgba(22, 23, 28, 0.92);
+  --wp-fallback: rgba(18, 20, 26, 0.86);
 }
 
 html[data-theme="light"] {
@@ -79,25 +79,25 @@ html[data-theme="light"] {
   --c-orange: #FF9500;
   --c-red: #FF3B30;
 
-  --tone-ok-bg: rgba(52, 199, 89, 0.16);
-  --tone-ok-bd: rgba(52, 199, 89, 0.42);
-  --tone-ok-fg: #1B7F37;
+  --tone-ok-bg: rgba(48, 209, 88, 0.11);
+  --tone-ok-bd: transparent;
+  --tone-ok-fg: #167044;
 
-  --tone-calm-bg: rgba(0, 122, 255, 0.14);
-  --tone-calm-bd: rgba(0, 122, 255, 0.36);
-  --tone-calm-fg: #005AC1;
+  --tone-calm-bg: rgba(38, 51, 74, 0.055);
+  --tone-calm-bd: transparent;
+  --tone-calm-fg: #454d5b;
 
-  --tone-warn-bg: rgba(255, 149, 0, 0.17);
-  --tone-warn-bd: rgba(255, 149, 0, 0.44);
-  --tone-warn-fg: #9E5600;
+  --tone-warn-bg: rgba(255, 159, 10, 0.12);
+  --tone-warn-bd: transparent;
+  --tone-warn-fg: #985400;
 
-  --tone-danger-bg: rgba(255, 59, 48, 0.15);
-  --tone-danger-bd: rgba(255, 59, 48, 0.42);
-  --tone-danger-fg: #C62118;
+  --tone-danger-bg: rgba(255, 59, 48, 0.11);
+  --tone-danger-bd: transparent;
+  --tone-danger-fg: #c32632;
 
-  --tone-muted-bg: rgba(60, 60, 67, 0.08);
-  --tone-muted-bd: rgba(60, 60, 67, 0.16);
-  --tone-muted-fg: rgba(60, 60, 67, 0.72);
+  --tone-muted-bg: rgba(38, 51, 74, 0.05);
+  --tone-muted-bd: transparent;
+  --tone-muted-fg: #646c79;
 
   --glass-tint: linear-gradient(
     145deg,
@@ -105,44 +105,55 @@ html[data-theme="light"] {
     rgba(245, 246, 250, 0.30) 50%,
     rgba(255, 255, 255, 0.42) 100%
   );
-  --inset-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.16));
-  --inset-border: rgba(255, 255, 255, 0.48);
-  --row-bg: rgba(255, 255, 255, 0.16);
-  --row-hover: rgba(255, 255, 255, 0.25);
-  --input-bg: rgba(255, 255, 255, 0.32);
+  --inset-bg: rgba(255, 255, 255, 0.34);
+  --inset-border: rgba(24, 34, 54, 0.075);
+  --row-bg: rgba(255, 255, 255, 0.28);
+  --row-hover: rgba(255, 255, 255, 0.56);
+  --input-bg: rgba(255, 255, 255, 0.64);
   --input-focus-bd: rgba(0, 122, 255, 0.68);
 
-  --pill-bg: rgba(255, 255, 255, 0.22);
-  --pill-hover: rgba(255, 255, 255, 0.36);
-  --seg-bg: rgba(255, 255, 255, 0.16);
-  --pill-active-bg: rgba(255, 255, 255, 0.42);
-  --seg-active-shadow: 0 1px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.58));
+  --pill-hover: rgba(255, 255, 255, 0.94);
+  --seg-bg: rgba(32, 44, 68, 0.055);
+  --pill-active-bg: rgba(255, 255, 255, 0.92);
+  --seg-active-shadow: 0 1px 3px rgba(23, 32, 48, 0.10), 0 0 0 0.5px rgba(23, 32, 48, 0.05);
 
-  --fg: #1c1c1e;
-  --fg-soft: rgba(28, 28, 30, 0.88);
-  --muted: rgba(60, 60, 67, 0.70);
-  --text-shield: 0 1px 2px rgba(255, 255, 255, 0.58);
+  --fg: #151820;
+  --fg-soft: #20242c;
+  --muted: #5b6372;
+  --text-shield: none;
 
   --rim-top: rgba(255, 255, 255, 0.94);
   --rim-side: rgba(255, 255, 255, 0.64);
   --rim-bottom: rgba(255, 255, 255, 0.52);
   --sheen-color: rgba(255, 255, 255, 0.56);
-  --grid-line: rgba(60, 60, 67, 0.14);
-  --ctx-bg: rgba(248, 248, 250, 0.92);
-  --wp-fallback: rgba(236, 240, 248, 0.86);
+  --grid-line: rgba(24, 34, 54, 0.085);
+  --ctx-bg: rgba(248, 248, 250, 0.94);
+  --wp-fallback: rgba(236, 240, 248, 0.88);
 }
 
 html[data-theme="clear"] {
   --fg: #ffffff;
-  --fg-soft: rgba(255, 255, 255, 0.96);
-  --muted: rgba(255, 255, 255, 0.91);
-  --text-shield: 0 1px 4px rgba(0, 0, 0, 0.42);
-  --pill-bg: rgba(16, 20, 28, 0.24);
-  --pill-hover: rgba(16, 20, 28, 0.38);
-  --inset-border: rgba(255, 255, 255, 0.24);
-  --inset-bg: var(--pill-bg);
-  --seg-bg: var(--pill-bg);
+  --fg-soft: rgba(255, 255, 255, 0.94);
+  --muted: rgba(255, 255, 255, 0.72);
+  --text-shield: 0 1px 3px rgba(0, 0, 0, 0.58), 0 0 10px rgba(0, 0, 0, 0.24);
+  --pill-bg: rgba(255, 255, 255, 0.14);
+  --pill-hover: rgba(255, 255, 255, 0.26);
+  --inset-border: rgba(255, 255, 255, 0.20);
+  --inset-bg: transparent;
+  --seg-bg: rgba(255, 255, 255, 0.10);
   --pill-active-bg: rgba(255, 255, 255, 0.26);
+  --seg-active-shadow: none;
+  --row-bg: rgba(255, 255, 255, 0.05);
+  --row-hover: rgba(255, 255, 255, 0.12);
+  --input-bg: rgba(0, 0, 0, 0.18);
+  --grid-line: rgba(255, 255, 255, 0.18);
+  --tone-calm-bg: rgba(255, 255, 255, 0.14);
+  --tone-calm-bd: transparent;
+  --tone-calm-fg: rgba(255, 255, 255, 0.90);
+  --tone-danger-bg: rgba(255, 69, 58, 0.36);
+  --tone-danger-bd: transparent;
+  --tone-danger-fg: #ffffff;
 }
 
 * {
@@ -633,19 +644,19 @@ html[data-mode="expanded"] .compact-only {
     display: inline;
   }
   html[data-mode="compact"] .compact-ddl-list .ddl-pill {
-    min-width: 58px;
+    min-width: 54px;
     justify-content: center;
   }
 }
 @media (max-width: 300px) {
   html[data-mode="compact"] .compact-ddl-list {
-    gap: 4px;
+    gap: 8px;
   }
   html[data-mode="compact"] .c-ddl-row {
     flex-direction: column;
     align-items: stretch;
     gap: 2px;
-    padding: 4px 7px;
+    padding: 5px 0;
   }
   html[data-mode="compact"] .c-ddl-title {
     font-size: 12px;
@@ -653,7 +664,7 @@ html[data-mode="expanded"] .compact-only {
   }
   html[data-mode="compact"] .c-ddl-right {
     justify-content: space-between;
-    padding-left: 13px;
+    padding-left: 14px;
     width: 100%;
     min-width: 0;
   }
@@ -686,10 +697,14 @@ html[data-mode="expanded"] .compact-only {
 .ddl-pill, .tag-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1.5px 7px;
+  justify-content: center;
+  height: 19px;
+  padding: 0 7px 1px;
   border-radius: var(--radius-pill);
-  font-size: var(--fs-sub);
+  font-size: 10px;
+  line-height: 1;
   font-weight: 600;
+  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
@@ -764,14 +779,18 @@ html[data-mode="expanded"] .compact-only {
 
 .copy-pill-btn {
   flex-shrink: 0;
-  height: 26px;
-  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 9px 1px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--inset-border);
   background: var(--pill-bg);
   color: var(--fg-soft);
   font-size: var(--fs-sub);
-  font-weight: 600;
+  line-height: 1;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -1269,7 +1288,7 @@ html[data-mode="compact"] .ctx-item {
   flex-shrink: 0;
 }
 
-#btn-compact-copy { width: 66px; padding: 0 7px; }
+#btn-compact-copy { width: 64px; padding: 0 7px 1px; }
 #btn-exp-copy { width: 148px; }
 [data-proj-action="copy"] { min-width: 65px; }
 [data-proj-action="mute"] { min-width: 47px; }
@@ -1277,3 +1296,130 @@ html[data-mode="compact"] .ctx-item {
 .proj-name { flex-shrink: 1; min-width: 0; }
 .count-chip { white-space: nowrap; }
 .panel-title-wrap .exp-title { overflow: hidden; text-overflow: ellipsis; }
+
+/* ==== Unified Liquid Glass Border Subtraction & Hierarchy ==== */
+.glass-inset { box-shadow: none; }
+:is(.brand-title, .mini-title) { font-weight: 500; }
+html[data-theme="dark"] :is(.brand-title, .mini-title) {
+  color: rgba(255, 255, 255, 0.76);
+}
+html[data-theme="dark"] :is(.segmented, .glass-pill-btn) {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+html[data-mode="compact"] .compact-ddl-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 4px 0 4px;
+}
+html[data-mode="compact"] .compact-ddl-list {
+  gap: 12px;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+html[data-mode="compact"] .c-ddl-group {
+  gap: 2px;
+}
+html[data-mode="compact"] .c-ddl-group-head {
+  padding: 2px 0 3px;
+}
+html[data-mode="compact"] .c-ddl-group-dot {
+  display: none;
+}
+html[data-mode="compact"] .c-ddl-row {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  padding: 6px 0;
+  border-radius: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+}
+html[data-mode="compact"] .c-ddl-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+  border-radius: 8px;
+  background: transparent;
+  pointer-events: none;
+  transition: background 130ms ease;
+  z-index: -1;
+}
+html[data-theme="light"][data-mode="compact"] .c-ddl-row {
+  border-bottom-color: rgba(24, 34, 54, 0.055);
+}
+html[data-theme="clear"][data-mode="compact"] .c-ddl-row {
+  border-bottom-color: rgba(255, 255, 255, 0.075);
+}
+html[data-mode="compact"] .c-ddl-row:hover {
+  background: transparent;
+}
+html[data-mode="compact"] .c-ddl-row:hover::before {
+  background: var(--row-hover);
+}
+html[data-mode="compact"] .c-ddl-row:last-child {
+  border-bottom: none;
+}
+html[data-mode="compact"] .c-ddl-left {
+  gap: 7px;
+}
+html[data-mode="compact"] .c-ddl-row .dot {
+  width: 7px;
+  height: 7px;
+  margin: 0;
+}
+html[data-mode="compact"] .c-ddl-row .dot:not(.warn):not(.danger) {
+  visibility: hidden;
+}
+/* Remove triple-nested rounded box at DDL bottom: single crisp hairline divider directly on glass */
+html[data-mode="compact"] .compact-health-card {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--grid-line);
+  border-radius: 0;
+  padding: 10px 0 0;
+}
+html[data-mode="compact"] .compact-health-top {
+  gap: 7px;
+}
+html[data-theme="dark"][data-mode="expanded"] .exp-panel {
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  border-radius: 14px;
+}
+html[data-theme="clear"][data-mode="expanded"] .exp-panel {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+}
+html[data-theme="dark"][data-mode="expanded"] :is(.ddl-form, .health-banner) {
+  background: rgba(255, 255, 255, 0.036);
+  border-color: rgba(255, 255, 255, 0.075);
+}
+html[data-theme="clear"][data-mode="expanded"] :is(.ddl-form, .health-banner) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+html[data-theme="dark"] .ctx-menu {
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+html[data-theme="light"] :is(.copy-pill-btn, .glass-pill-btn, .ghost-pill-btn) {
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 1px 2px rgba(25, 32, 48, 0.08), 0 0 0 0.5px rgba(25, 32, 48, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  color: #1f242d;
+  font-weight: 500;
+}
+html[data-theme="light"] :is(.copy-pill-btn, .glass-pill-btn, .ghost-pill-btn):hover {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 5px rgba(25, 32, 48, 0.11), 0 0 0 0.5px rgba(25, 32, 48, 0.07);
+}
+html[data-theme="light"] .segmented {
+  border: none;
+  box-shadow: inset 0 1px 2px rgba(32, 44, 68, 0.045);
+}
+html[data-theme="light"] .seg-btn {
+  font-weight: 500;
+}
+html[data-theme="light"] .seg-btn.active {
+  color: #151820;
+}

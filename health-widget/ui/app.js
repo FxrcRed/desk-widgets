@@ -716,9 +716,7 @@
         : (healthData.today_mmdd || "--");
       renderExpanded(forceFullTab);
     } else {
-      const dur = today ? fmtDur(today.duration_masked) : "";
-      const dateStr = today ? today.date : (healthData.today_mmdd || "");
-      datePill.textContent = dur ? `${dateStr} · ${dur}` : dateStr;
+      datePill.textContent = "";
       renderCompact();
     }
     renderTrackerOnly();

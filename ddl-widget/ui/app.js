@@ -240,7 +240,6 @@
   }
 
   document.getElementById("btn-quick-add").addEventListener("click", focusNewDdlInput);
-  document.getElementById("btn-compact-more").addEventListener("click", focusNewDdlInput);
   document.getElementById("compact-health-main").addEventListener("click", () => {
     if (widgetData && widgetData.health && widgetData.health.attention_count > 0) {
       setProjFilter("attention");
@@ -577,13 +576,12 @@
     document.getElementById("brand-title").textContent =
       hostState.mode === "expanded"
         ? tr("DDL 与项目状态提醒", "DDL & Project Alerts")
-        : tr("DDL · 提醒", "DDL & Alerts");
+        : "DDL";
 
     document.getElementById("btn-autostart-label").textContent = tr("开机自启", "Autostart");
     document.getElementById("btn-lang-label").textContent = isEn() ? "中文" : "EN";
 
     document.getElementById("compact-health-main").title = tr("查看项目体检详情", "View project health details");
-    document.getElementById("compact-ddl-title").textContent = tr("近期截止", "Upcoming DDLs");
     const copyCompactBtn = document.getElementById("btn-compact-copy");
     if (!copyCompactBtn.classList.contains("copied")) {
       copyCompactBtn.textContent = tr("复制指令", "Copy");
@@ -646,7 +644,6 @@
 
   function renderCompact() {
     const ddlBox = document.getElementById("compact-ddl-list");
-    const moreBtn = document.getElementById("btn-compact-more");
     const hDot = document.getElementById("compact-health-dot");
     const hHead = document.getElementById("compact-health-headline");
     const hSub = document.getElementById("compact-health-sub");
@@ -654,7 +651,6 @@
     if (!widgetData) {
       hHead.textContent = tr("正在巡检项目…", "Scanning projects…");
       hSub.textContent = "";
-      moreBtn.textContent = tr("+ 新建", "+ New");
       ddlBox.innerHTML = `<div class="c-add-placeholder" data-compact-add="1">${escapeHtml(
         tr("+ 添加近期截止事项", "+ Add a deadline")
       )}</div>`;
@@ -662,8 +658,6 @@
     }
 
     const activeDdls = (widgetData.ddls || []).filter((d) => !d.done);
-    moreBtn.textContent =
-      activeDdls.length > 0 ? tr(`共 ${activeDdls.length} 项 · + 新建`, `${activeDdls.length} · + New`) : tr("+ 新建", "+ New");
 
     if (!activeDdls.length) {
       ddlBox.innerHTML = `

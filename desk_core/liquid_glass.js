@@ -4,19 +4,23 @@
   "use strict";
   const presets = {
     dark: {
-      frost: 10.0, gamma: 0.80, bezel: 20.0, bezel_ratio: 0.25, pull_cap: 1.0,
-      dispersion: 0.0, rim_sharp: 0.0, lift: 30/255, gain: 0.83, curve: 0.405, saturation: 1.30,
-      shine: 0.275, sheen: 0.0825, hairline: 0.38, hairline_cap: 0.0,
+      frost: 4.0, gamma: 1.00, bezel: 22.0, bezel_ratio: 0.30, pull_cap: 1.15,
+      dispersion: 0.14, rim_sharp: 0.88,
+      // uFace: (tintAlphaCenter, tintAlphaRim, tintLuma, saturation)
+      lift: 0.52, gain: 0.46, curve: 0.02, saturation: 1.40,
+      shine: 0.24, sheen: 0.0, hairline: 0.20, hairline_cap: 1.0,
     },
     light: {
-      frost: 6.8, gamma: 1.22, bezel: 20.0, bezel_ratio: 0.28, pull_cap: 1.1,
-      dispersion: 0.10, rim_sharp: 0.16, lift: 0.25, gain: 0.76, curve: 0.06, saturation: 1.36,
-      shine: 0.23, sheen: 0.095, hairline: 0.34, hairline_cap: 0.22,
+      frost: 5.8, gamma: 1.00, bezel: 20.0, bezel_ratio: 0.28, pull_cap: 1.15,
+      dispersion: 0.16, rim_sharp: 0.88,
+      lift: 0.56, gain: 0.22, curve: 0.97, saturation: 1.38,
+      shine: 0.34, sheen: 0.0, hairline: 0.12, hairline_cap: 1.0,
     },
     clear: {
-      frost: 3.0, gamma: 1.00, bezel: 20.0, bezel_ratio: 0.36, pull_cap: 1.3,
-      dispersion: 0.22, rim_sharp: 0.0, lift: 0.0, gain: 1.0, curve: 0.0, saturation: 1.00,
-      shine: 0.22, sheen: 0.09, hairline: 0.34, hairline_cap: 0.18,
+      frost: 1.1, gamma: 1.00, bezel: 22.0, bezel_ratio: 0.32, pull_cap: 1.15,
+      dispersion: 0.22, rim_sharp: 0.92,
+      lift: 0.0, gain: 0.0, curve: 0.0, saturation: 1.12,
+      shine: 0.24, sheen: 0.0, hairline: 0.14, hairline_cap: 1.0,
     },
   };
 
@@ -69,14 +73,13 @@
     uniform float uPixel, uInvGamma;
     uniform vec4 uFace, uLighting, uLens; // band, maximum pull, dispersion, rim sharpness
     const float SQUIRCLE = 0.8125;
-    const float BEVEL = 1.2, SHADE_DEPTH = 18.0, SHEEN_DEPTH = 6.0;
-    const float SHADE = 0.019, HAIRLINE_WIDTH = 0.85;
+    const float BEVEL = 1.0, HAIRLINE_WIDTH = 0.75;
     const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-    // All four shells fit a full 22px continuous corner. Fold only the angle
+    // All four shells fit a full 18px continuous corner. Fold only the angle
     // into one octant. Its circular middle has zero slope on both diagonals.
     float squircle(vec2 p, vec2 h, out vec2 n) {
-      const float r = 22.0;
+      const float r = 18.0;
       vec2 q = abs(p) - (h - r);
       float major = max(q.x,q.y), minor = min(q.x,q.y);
       float d = major - r;
@@ -115,55 +118,91 @@
     vec3 decode(vec3 c) { return pow(c, vec3(uInvGamma)); }
     float chromaOf(vec3 c) { return max(c.r,max(c.g,c.b)) - min(c.r,min(c.g,c.b)); }
 
-    vec3 face(vec3 c) {
-      if (uFace.x == 0.0) return c;
-      float l = dot(c,LUMA);
-      float tl = uFace.x + l * (uFace.y - uFace.z * l);
-      float saturation = uFace.w * (1.0 - 0.35 * smoothstep(0.12, 0.72, chromaOf(c)));
-      return clamp(tl + (c-l) * saturation, 0.0, 1.0);
+    vec3 vibrance(vec3 c, float sat) {
+      float l = dot(c, LUMA);
+      float s = sat * (1.0 - 0.30 * smoothstep(0.15, 0.75, chromaOf(c)));
+      return clamp(l + (c - l) * s, 0.0, 1.0);
     }
 
-    float lensProfile(float within, float band) {
-      float t = clamp(within/band, 0.0, 1.0);
-      return 1.0 - sqrt(t * (2.0 - t));
-    }
-    vec3 refractFace(vec2 p, vec2 n, float within, float halfMin) {
-      float rim = lensProfile(within, uLens.x);
-      float pull = uLens.y * rim;
-      vec2 shift = -n * pull;
-      float spread = uLens.z * rim;
-      vec2 green = p + shift, red = green - shift*spread, blue = green + shift*spread;
-      vec3 c = frostAt(green);
-      if (spread > 0.001) c = vec3(frostAt(red).r,c.g,frostAt(blue).b);
-      c = decode(c);
-      float share = uLens.w * rim;
-      if (share > 0.001) {
-        vec3 detail = spread > 0.001
-          ? vec3(sharpAt(red).r,sharpAt(green).g,sharpAt(blue).b) : sharpAt(green);
-        c = mix(c, detail, share);
+    // Translucent glass material synthesis:
+    // - Clear: pure optical transmission with gentle vibrance
+    // - Dark: Beer-Lambert obsidian tinting feathering clearer in the Snell rim
+    // - Light: luminance-compressed crystal white diffuser (prevents dark buildings from
+    //   turning the body muddy grey) + chroma de-pollution + crisp refracted Snell edge
+    vec3 tintGlass(vec3 c, float rimFactor) {
+      if (uFace.x <= 0.001) return vibrance(c, uFace.w);
+      if (uFace.z > 0.5) {
+        float y = dot(c, LUMA);
+        float targetY = clamp(0.815 + (y - 0.35) * 0.22, 0.745, 0.925);
+        vec3 chroma = clamp((c - vec3(y)) * 0.36, vec3(-0.048), vec3(0.048));
+        vec3 body = clamp(vec3(targetY) + chroma + vec3(-0.003, 0.0, 0.007), 0.0, 1.0);
+        // Keep the curved crystal bezel luminous even over dark silhouettes (no dark vignette frame),
+        // while preserving crisp Snell-refracted light/color bending along the outer lip.
+        float rimY = clamp(0.775 + (y - 0.35) * 0.40, 0.685, 0.965);
+        vec3 rimChroma = clamp((c - vec3(y)) * 0.68, vec3(-0.09), vec3(0.09));
+        vec3 rimGlass = clamp(vec3(rimY) + rimChroma + vec3(0.055 * rimFactor * rimFactor), 0.0, 1.0);
+        return mix(body, rimGlass, pow(rimFactor, 1.45));
       }
-      c = face(c);
-      if (uFace.x > 0.0 && within < 1.0) {
-        float outer = max(16.0, halfMin*0.5) * lensProfile(within, max(16.0, halfMin*0.4));
-        c = mix(c, decode(frostAt(p+n*outer)), 0.6*(1.0-within));
+      vec3 vc = vibrance(c, uFace.w);
+      float alpha = mix(uFace.x, uFace.y, rimFactor);
+      return mix(vc, vec3(0.025, 0.030, 0.045), alpha);
+    }
+
+    // True 3D Snell's Law refraction through a convex squircle glass bezel:
+    // Height profile h(t) = (1 - (1 - t)^4)^(1/4)
+    vec3 refractBezel(vec2 p, vec2 n, float within, float halfMin) {
+      float band = uLens.x;
+      float t = clamp(within / band, 0.0, 1.0);
+      float s = 1.0 - t;
+      float s3 = s * s * s;
+      float s4 = s3 * s;
+      float denom = pow(max(1.0 - s4, 0.018), 0.75);
+      float slope = min(s3 / denom, 3.2);
+      vec3 N = normalize(vec3(n * slope * 0.95, 1.0));
+      vec3 I = vec3(0.0, 0.0, -1.0);
+      float disp = uLens.z * 0.10;
+      vec3 rR = refract(I, N, 1.0 / (1.50 - disp));
+      vec3 rG = refract(I, N, 1.0 / 1.50);
+      vec3 rB = refract(I, N, 1.0 / (1.50 + disp));
+      float thickness = uLens.y * 0.85;
+      float hCur = pow(max(1.0 - s4, 0.0), 0.25);
+      float dist = thickness * (0.35 + 0.65 * hCur);
+      vec2 offR = (rR.xy / max(-rR.z, 0.25)) * dist;
+      vec2 offG = (rG.xy / max(-rG.z, 0.25)) * dist;
+      vec2 offB = (rB.xy / max(-rB.z, 0.25)) * dist;
+
+      float rimCurve = smoothstep(1.0, 0.0, t);
+      float sharpMix = uLens.w * pow(rimCurve, 1.35);
+      vec3 blurred = vec3(
+        decode(frostAt(p + offR)).r,
+        decode(frostAt(p + offG)).g,
+        decode(frostAt(p + offB)).b
+      );
+      vec3 sharp = vec3(
+        sharpAt(p + offR).r,
+        sharpAt(p + offG).g,
+        sharpAt(p + offB).b
+      );
+      vec3 refracted = mix(blurred, sharp, sharpMix);
+      vec3 c = tintGlass(refracted, pow(rimCurve, 1.5));
+      if (within < 1.2) {
+        vec3 ext = sharpAt(p + n * 14.0);
+        c = mix(c, tintGlass(ext, 0.5), 0.28 * (1.0 - within / 1.2));
       }
       return c;
     }
 
-    vec3 finish(vec3 c, vec2 n, float d, float depth, float cover) {
-      float facing = dot(n,uLight);
-      float alignment = abs(facing);
-      float bump = smoothstep(0.0,7.0,depth) * (1.0-smoothstep(7.0,SHADE_DEPTH,depth));
-      float flank = (1.0-alignment) * (1.0-smoothstep(5.0,17.0,depth));
-      c *= 1.0 - SHADE * (max(facing,0.0)*bump + flank);
-      float shine = alignment*alignment*alignment;
-      c += (1.0-c) * uLighting.y * shine * max(0.0,1.0-depth/SHEEN_DEPTH);
-      float bevel = rimCoverage(-d, 0.85*BEVEL) / max(cover,0.0001);
-      return min(c + uLighting.x * shine * bevel, vec3(1.0));
+    // Razor-thin (1px) Fresnel specular rim — zero chalky white border halo.
+    vec3 specularEdge(vec3 c, vec2 n, float d, float cover) {
+      vec2 key = normalize(uLight + vec2(-0.55, 0.0));
+      float align = abs(dot(n, key));
+      float glint = 0.14 + 0.86 * pow(align, 3.6);
+      float bevel = rimCoverage(-d, BEVEL) / max(cover, 0.0001);
+      return min(c + uLighting.x * glint * bevel, vec3(1.0));
     }
 
     vec3 ambientRim(vec3 c, vec2 edge, vec2 n, float d, float cover, float wash, vec2 h) {
-      vec2 ray = n * 60.0, side = vec2(-ray.y,ray.x);
+      vec2 ray = n * 56.0, side = vec2(-ray.y,ray.x);
       vec3 nearby = decode(0.30*frostAt(edge+0.33*ray)
         + 0.19*(frostAt(edge+0.60*ray-0.16*side) + frostAt(edge+0.60*ray+0.16*side))
         + 0.16*(frostAt(edge+0.91*ray-0.27*side) + frostAt(edge+0.91*ray+0.27*side)));
@@ -175,7 +214,7 @@
         float lateral = dot((edge-uSize*0.5)/h,vec2(-n.y,n.x));
         float glint = 1.0-smoothstep(0.0,0.75,abs(lateral));
         float bevel = rimCoverage(-d,BEVEL) / max(cover,0.0001);
-        c += (1.0-c)*spill*(0.30*wash*wash + (0.66+0.20*glint)*bevel);
+        c += (1.0-c)*spill*(0.18*wash*wash + (0.45+0.15*glint)*bevel);
       }
       return c;
     }
@@ -190,16 +229,16 @@
       float line = 0.0;
       if (cover < 1.0) {
         float strength = uLighting.z * mix(uLighting.w,1.0,1.0-abs(n.y));
-        line = rimCoverage(d,HAIRLINE_WIDTH) * min(strength/max(dot(sharpAt(p),LUMA),0.35),0.9);
+        line = rimCoverage(d,HAIRLINE_WIDTH) * min(strength/max(dot(sharpAt(p),LUMA),0.35),0.85);
       }
       vec3 c = vec3(0.0);
-      if (d <= -max(uLens.x,SHADE_DEPTH)) {
-        c = face(decode(frostAt(p)));
+      if (d <= -uLens.x) {
+        c = tintGlass(decode(frostAt(p)), 0.0);
       } else if (cover > 0.0) {
         float depth = max(-d,0.0);
-        c = refractFace(p,n,depth,min(h.x,h.y));
-        c = finish(c,n,d,depth,cover);
-        if (depth < 12.0) c = ambientRim(c,p-d*n,n,d,cover,1.0-depth/12.0,h);
+        c = refractBezel(p,n,depth,min(h.x,h.y));
+        c = specularEdge(c,n,d,cover);
+        if (depth < 10.0) c = ambientRim(c,p-d*n,n,d,cover,1.0-depth/10.0,h);
       }
       color = vec4(c*cover, cover + line);
     }`;

@@ -2,25 +2,25 @@
   --c-green: #30D158;
   --c-orange: #FF9F0A;
 
-  /* Exact same Liquid Glass palette as main desktop widgets */
+  /* Smoked obsidian Liquid Glass palette matching main desktop widgets */
   --glass-tint: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(28, 30, 36, 0.28) 48%,
-    rgba(255, 255, 255, 0.08) 100%
+    rgba(20, 22, 28, 0.44) 0%,
+    rgba(14, 16, 22, 0.58) 52%,
+    rgba(22, 24, 30, 0.42) 100%
   );
-  --wp-fallback: rgba(42, 46, 58, 0.78);
+  --wp-fallback: rgba(18, 20, 26, 0.88);
   --fg: #ffffff;
-  --fg-soft: rgba(255, 255, 255, 0.90);
-  --muted: rgba(242, 244, 252, 0.84);
-  --text-shield: 0 0.5px 1.5px rgba(0, 0, 0, 0.22);
-  --pill-bg: rgba(255, 245, 232, 0.12);
-  --pill-hover: rgba(255, 255, 255, 0.26);
-  --border: rgba(255, 255, 255, 0.24);
-  --rim-top: rgba(255, 255, 255, 0.68);
-  --rim-side: rgba(255, 255, 255, 0.28);
-  --rim-bottom: rgba(255, 255, 255, 0.24);
-  --track: rgba(235, 235, 245, 0.20);
+  --fg-soft: rgba(255, 255, 255, 0.86);
+  --muted: rgba(232, 236, 246, 0.52);
+  --text-shield: none;
+  --pill-bg: rgba(255, 255, 255, 0.08);
+  --pill-hover: rgba(255, 255, 255, 0.18);
+  --border: rgba(255, 255, 255, 0.10);
+  --rim-top: rgba(255, 255, 255, 0.42);
+  --rim-side: rgba(255, 255, 255, 0.24);
+  --rim-bottom: rgba(255, 255, 255, 0.22);
+  --track: rgba(255, 255, 255, 0.11);
 }
 
 html[data-theme="light"] {
@@ -34,28 +34,29 @@ html[data-theme="light"] {
     rgba(255, 255, 255, 0.40) 100%
   );
   --wp-fallback: rgba(236, 240, 248, 0.86);
-  --fg: #1c1c1e;
-  --fg-soft: rgba(28, 28, 30, 0.86);
-  --muted: rgba(60, 60, 67, 0.74);
-  --text-shield: 0 1px 2px rgba(255, 255, 255, 0.58);
-  --pill-bg: rgba(255, 255, 255, 0.22);
-  --pill-hover: rgba(255, 255, 255, 0.36);
-  --border: rgba(255, 255, 255, 0.48);
+  --fg: #151820;
+  --fg-soft: #282d36;
+  --muted: #555e6d;
+  --text-shield: none;
+  --pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.58));
+  --pill-hover: rgba(255, 255, 255, 0.94);
+  --border: rgba(255, 255, 255, 0.78);
   --rim-top: rgba(255, 255, 255, 0.94);
   --rim-side: rgba(255, 255, 255, 0.64);
   --rim-bottom: rgba(255, 255, 255, 0.52);
-  --track: rgba(60, 60, 67, 0.14);
+  --track: rgba(24, 34, 54, 0.11);
 }
 
 html[data-theme="clear"] {
   --fg: #ffffff;
-  --fg-soft: rgba(255, 255, 255, 0.96);
-  --muted: rgba(255, 255, 255, 0.91);
-  --text-shield: 0 1px 4px rgba(0, 0, 0, 0.42);
-  --pill-bg: rgba(16, 20, 28, 0.24);
-  --pill-hover: rgba(16, 20, 28, 0.38);
-  --inset-border: rgba(255, 255, 255, 0.24);
+  --fg-soft: rgba(255, 255, 255, 0.94);
+  --muted: rgba(255, 255, 255, 0.76);
+  --text-shield: 0 1px 3px rgba(0, 0, 0, 0.58), 0 0 10px rgba(0, 0, 0, 0.24);
+  --pill-bg: rgba(255, 255, 255, 0.14);
+  --pill-hover: rgba(255, 255, 255, 0.26);
+  --inset-border: rgba(255, 255, 255, 0.22);
   --border: var(--inset-border);
+  --track: rgba(255, 255, 255, 0.22);
 }
 
 * {
@@ -79,7 +80,7 @@ html, body {
 .rem-shell {
   position: fixed;
   inset: 0;
-  border-radius: 22px;
+  border-radius: 18px;
   overflow: hidden;
   background: transparent;
   box-shadow:
@@ -189,7 +190,7 @@ html, body {
 }
 .rem-title {
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
@@ -249,6 +250,11 @@ html[data-theme="light"] .rem-fill {
   outline: none;
 }
 .rem-btn:hover { background: var(--pill-hover); color: var(--fg); }
+html[data-theme="light"] .rem-btn:not(.primary):not(.ghost) {
+  box-shadow: 0 1px 2px rgba(25, 32, 48, 0.08), 0 0 0 0.5px rgba(25, 32, 48, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  color: #1f242d;
+  font-weight: 500;
+}
 .rem-btn:active { opacity: 0.82; }
 .rem-btn.primary {
   background: rgba(48, 209, 88, 0.44);

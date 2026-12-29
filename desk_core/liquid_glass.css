@@ -7,8 +7,8 @@
   visibility: hidden;
 }
 html.webgl-glass .liquid-glass { visibility: visible; }
-/* Keep the grip inside the optical silhouette without moving its hit target. */
-html.webgl-glass .corner-se svg { transform: translate(-4px, -4px); }
+/* Keep bottom-right resize hit zone invisible so the r=18 squircle corner stays pure. */
+.corner-se svg { display: none; }
 html.webgl-glass :is(.glass-shell, .rem-shell) {
   border-radius: 0;
   box-shadow: none;
