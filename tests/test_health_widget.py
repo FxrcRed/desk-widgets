@@ -194,52 +194,92 @@ class PublicHealthWidgetTests(unittest.TestCase):
         self.t.skip_or_reset()
         self.c.sound.set_bgm.assert_called_with(False)
 
-        commands, ids = [], set()
-        looped, stopped = threading.Event(), threading.Event()
+        self.assertEqual(self.audio.ctypes.sizeof(self.audio._WAVEFORMATEX), 18)
+        self.assertEqual(self.audio.ctypes.sizeof(self.audio._WAVEHDR),
+                         48 if struct.calcsize("P") == 8 else 32)
+        ring_src = struct.pack("<6h", 10, 20, 30, 40, 50, 60)
+        c1, p1 = self.audio._read_ring_pcm(ring_src, 0, 8)
+        c2, p2 = self.audio._read_ring_pcm(ring_src, p1, 8)
+        self.assertEqual(struct.unpack("<8h", c1 + c2), (10, 20, 30, 40, 50, 60, 10, 20))
+        self.assertEqual(p2, 4)
+        faded = self.audio._apply_fade_in_16(struct.pack("<4h", 1000, 1000, 1000, 1000), 1, 200, fade_ms=10)
+        self.assertEqual(struct.unpack("<4h", faded), (0, 500, 1000, 1000))
 
-        def send(cmd):
-            ids.add(threading.get_ident())
-            commands.append(cmd)
-            if commands.count("play health_bgm from 0") >= 2:
-                looped.set()
-            if cmd.startswith("close "):
+        events, ids = [], set()
+        pumped, stopped = threading.Event(), threading.Event()
+
+        class FakeStream:
+            stall_timeout = 1.0
+
+            def __init__(self, path, wake):
+                ids.add(threading.get_ident())
+                events.append(("open", Path(path).name))
+                self.wake = wake
+                self.pumps = 0
+
+            def wait(self, timeout):
+                ids.add(threading.get_ident())
+                self.wake.wait(0.01)
+
+            def pump(self):
+                ids.add(threading.get_ident())
+                self.pumps += 1
+                events.append(("pump", self.pumps))
+                if self.pumps >= 2:
+                    pumped.set()
+                return 1
+
+            def close(self):
+                ids.add(threading.get_ident())
+                events.append(("close", None))
                 stopped.set()
-            return "stopped"
 
         play = Mock()
         with patch.object(self.audio, "_render", return_value=struct.pack("<4h", 0, 100, -100, 0)):
-            engine = self.audio.SoundEngine(send, play, self.root / "snd")
+            engine = self.audio.SoundEngine(FakeStream, play, self.root / "snd")
             try:
                 engine.chime("stand_up")
                 play.assert_called_once()
                 engine.set_bgm(True)
-                self.assertTrue(looped.wait(2))
+                self.assertTrue(pumped.wait(2))
                 engine.set_bgm(False)
                 self.assertTrue(stopped.wait(1))
             finally:
                 engine.close()
         self.assertFalse(engine._thread.is_alive())
         self.assertEqual(ids, {engine._thread.ident})
-        self.assertTrue(all("type waveaudio" in cmd for cmd in commands if cmd.startswith("open")))
+        self.assertIn(("open", "break_bgm.wav"), events)
         with wave.open(str(self.root / "snd" / "break_bgm.wav")) as wav:
             self.assertEqual(wav.getsampwidth(), 2)
 
         errors = []
         recovered = threading.Event()
-        state = {"fail_poll": True, "opens": 0}
+        state = {"fail_pump": True, "opens": 0}
 
-        def flaky_send(cmd):
-            if cmd.startswith("open "):
+        class FlakyStream:
+            stall_timeout = 1.0
+
+            def __init__(self, path, wake):
                 state["opens"] += 1
-            if cmd == "status health_bgm mode" and state["fail_poll"]:
-                state["fail_poll"] = False
-                raise OSError(277, "MCI waveaudio: device lost")
-            if cmd == "play health_bgm from 0" and state["opens"] >= 2:
-                recovered.set()
-            return "playing"
+                self.wake = wake
+                self.open_index = state["opens"]
+
+            def wait(self, timeout):
+                self.wake.wait(0.01)
+
+            def pump(self):
+                if state["fail_pump"]:
+                    state["fail_pump"] = False
+                    raise OSError(32, "waveOut write: device lost")
+                if self.open_index >= 2:
+                    recovered.set()
+                return 1
+
+            def close(self):
+                pass
 
         with patch.object(self.audio, "_render", return_value=struct.pack("<4h", 0, 100, -100, 0)):
-            engine2 = self.audio.SoundEngine(flaky_send, Mock(), self.root / "snd", on_error=errors.append, retry_delay=0.03)
+            engine2 = self.audio.SoundEngine(FlakyStream, Mock(), self.root / "snd", on_error=errors.append, retry_delay=0.03)
             try:
                 engine2.set_bgm(True)
                 self.assertTrue(recovered.wait(2))
