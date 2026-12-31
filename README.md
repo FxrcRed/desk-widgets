@@ -57,7 +57,7 @@
 ### 3. DDL Countdown & Project Health Alerts (`ddl-widget/`)
 
 <div align="center">
-  <img src="assets/preview-ddl.png" alt="DDL & Project Alerts — Categorized Control Center, Workspace Health Check & Dark/Light/Clear Liquid Glass Themes" width="100%" />
+  <img src="assets/preview-ddl.png" alt="DDL & Project Alerts — Expanded Control Center, Compact Active Alerts & Clean Workspace States" width="100%" />
 </div>
 
 - **Categorized Dual-Source Deadlines** — Groups upcoming deadlines cleanly under **Projects & Contests**, **Plans & Credits**, and **General**, merging auto-extracted dates from project `HANDOFF.md` files (with example-date guardrails) and manual entries (`ddl_data.json`, atomic save + 2-second hot-reload for external edits). Includes color-coded urgency pills (`≤3d` / overdue red, `4–7d` orange, `>7d` blue) and one-click restore for hidden auto-synced items.
@@ -99,6 +99,10 @@ python tests/glass_smoke.py
 ---
 
 ## Liquid Glass & Desktop Behavior
+
+<div align="center">
+  <img src="assets/preview-themes.png" alt="Liquid Glass Themes — Dark Glass, Light Glass, and Clear Glass side by side" width="100%" />
+</div>
 
 - **Desktop-Pinned Surface** — Native Win11 Per-Pixel Alpha windows pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, zero drop shadow, continuous `18px` squircle refraction driven by desktop wallpaper coordinates.
 - **Four Shared Glass Modes** — **Dark**, **Light**, **Clear**, and **Auto** (follows Windows app theme), synchronized across all three cards and the stand-up reminder.
