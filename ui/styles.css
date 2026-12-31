@@ -473,6 +473,7 @@ html[data-mode="expanded"] .compact-view {
   display: flex;
   flex-direction: column;
   gap: clamp(7px, 2.2vh, 12px);
+  cursor: pointer;
 }
 
 .compact-hero {

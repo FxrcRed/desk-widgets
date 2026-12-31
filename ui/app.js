@@ -107,6 +107,9 @@
   const finishPointerOp = CardUI.bindPointer({
     api, busy: () => isModeMorphing, closeMenu: closeContextMenu,
     sync: applyWallpaperSync, toggle: smoothSwitchMode,
+    onDesktopBlur: () => {
+      if (hostState.mode === "expanded") smoothSwitchMode("compact");
+    },
   });
 
   function nextFrame() {
@@ -241,6 +244,10 @@
     if (a) a.refresh();
   });
   document.getElementById("btn-mode").addEventListener("click", () => smoothSwitchMode());
+  document.getElementById("compact-view")?.addEventListener("click", (e) => {
+    if (e.target.closest("button, a, input, select, textarea")) return;
+    smoothSwitchMode("expanded");
+  });
   document.getElementById("btn-close").addEventListener("click", () => {
     const a = api();
     if (a) a.quit_app();

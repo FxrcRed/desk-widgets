@@ -195,6 +195,9 @@ user32.EnumChildWindows.restype = wintypes.BOOL
 user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetClassNameW.restype = ctypes.c_int
 
+user32.GetForegroundWindow.argtypes = []
+user32.GetForegroundWindow.restype = wintypes.HWND
+
 user32.GetParent.argtypes = [wintypes.HWND]
 user32.GetParent.restype = wintypes.HWND
 
@@ -559,6 +562,20 @@ def get_window_rect(hwnd: int):
     if hwnd and user32.GetWindowRect(_hwnd_ptr(hwnd), ctypes.byref(r)):
         return int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)
     return 0, 0, 0, 0
+
+
+def is_desktop_foreground() -> bool:
+    """Return True when the Windows desktop shell (Progman / WorkerW) has foreground focus."""
+    try:
+        fg = user32.GetForegroundWindow()
+        if not fg:
+            return False
+        buf = ctypes.create_unicode_buffer(128)
+        if not user32.GetClassNameW(_hwnd_ptr(int(fg)), buf, len(buf)):
+            return False
+        return buf.value in ("Progman", "WorkerW")
+    except Exception:
+        return False
 
 
 def set_window_bounds(hwnd: int, x: int, y: int, w: int, h: int) -> bool:

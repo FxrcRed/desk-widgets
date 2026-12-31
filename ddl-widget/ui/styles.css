@@ -1313,7 +1313,7 @@ html[data-mode="compact"] .compact-ddl-card {
   padding: 4px 0 4px;
 }
 html[data-mode="compact"] .compact-ddl-list {
-  gap: 12px;
+  gap: 8px;
   margin: 0 -6px;
   padding: 0 6px;
 }
@@ -1321,7 +1321,7 @@ html[data-mode="compact"] .c-ddl-group {
   gap: 2px;
 }
 html[data-mode="compact"] .c-ddl-group-head {
-  padding: 2px 0 3px;
+  padding: 1px 0 2px;
 }
 html[data-mode="compact"] .c-ddl-group-dot {
   display: none;
@@ -1330,7 +1330,7 @@ html[data-mode="compact"] .c-ddl-row {
   position: relative;
   isolation: isolate;
   background: transparent;
-  padding: 6px 0;
+  padding: 4.5px 0;
   border-radius: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
 }
@@ -1376,7 +1376,7 @@ html[data-mode="compact"] .compact-health-card {
   border: none;
   border-top: 1px solid var(--grid-line);
   border-radius: 0;
-  padding: 10px 0 0;
+  padding: 8px 0 0;
 }
 html[data-mode="compact"] .compact-health-top {
   gap: 7px;

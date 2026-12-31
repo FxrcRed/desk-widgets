@@ -74,6 +74,11 @@
   const finishPointerOp = CardUI.bindPointer({
     api, busy: () => isModeMorphing, closeMenu: closeContextMenu,
     sync: applyWallpaperSync, toggle: smoothSwitchMode,
+    onDesktopBlur: () => {
+      if (hostState.mode !== "expanded") return;
+      if (editingDdlId || titleInput.value.trim() || noteInput.value.trim()) return;
+      smoothSwitchMode("compact");
+    },
   });
 
   function nextFrame() {
@@ -151,6 +156,7 @@
     isModeMorphing = true;
     await finishPointerOp();
     closeContextMenu();
+    let switched = false;
     try {
       let origin = "right top";
       try {
@@ -177,6 +183,7 @@
 
       if (info.state && !CardUI.stale(info.state, hostState)) Object.assign(hostState, info.state);
       applyState();
+      switched = true;
 
       await nextFrame();
       void shell.offsetWidth;
@@ -198,7 +205,7 @@
         widgetData = d;
         renderData();
       }
-      if (afterExpandFn) afterExpandFn();
+      if (switched && afterExpandFn) afterExpandFn();
     }
   }
 
@@ -406,16 +413,14 @@
     }
   });
 
-  document.getElementById("compact-ddl-list").addEventListener("click", (e) => {
+  document.querySelector(".compact-ddl-card")?.addEventListener("click", (e) => {
     const addRow = e.target.closest("[data-compact-add]");
     if (addRow) {
       focusNewDdlInput();
       return;
     }
-    const row = e.target.closest(".c-ddl-row");
-    if (row) {
-      smoothSwitchMode("expanded");
-    }
+    if (e.target.closest("button, a, input, select, textarea")) return;
+    smoothSwitchMode("expanded");
   });
 
   document.getElementById("exp-ddl-list").addEventListener("click", async (e) => {

@@ -121,10 +121,47 @@
   };
 
   let activeTab = "schedule";
+  let expandedScheduleRow = null;
+  let selectedBodyRegion = null;
   let editingScheduleRow = null;
   let editingConditionRow = null;
   let editingBaseVersion = null;
   let exFilter = "today";
+  let diagramObserver = null;
+
+  function syncDiagramAnimations() {
+    if (diagramObserver) {
+      diagramObserver.disconnect();
+      diagramObserver = null;
+    }
+    const paused = hostState.mode !== "expanded" || document.hidden;
+    document.documentElement.classList.toggle("anim-paused", paused);
+    if (window.ExerciseDiagrams && window.ExerciseDiagrams.syncAnimator) {
+      const root = document.getElementById("exp-tab-body");
+      window.ExerciseDiagrams.syncAnimator(
+        root,
+        () => hostState.mode === "expanded" && !document.hidden
+      );
+    }
+  }
+
+  document.addEventListener("visibilitychange", syncDiagramAnimations);
+
+  function renderExerciseVisualCard(it) {
+    const svg = window.ExerciseDiagrams ? window.ExerciseDiagrams.renderSvg(it.name) : "";
+    return `
+      <div class="ex-visual-card" data-move-name="${escapeHtml(it.name)}">
+        <div class="ex-diag-box">${svg}</div>
+        <div class="ex-visual-info">
+          <div class="ex-visual-head">
+            <span class="ex-name">${escapeHtml(it.name)}</span>
+            ${it.spec ? `<span class="ex-spec">${escapeHtml(it.spec)}</span>` : ""}
+          </div>
+          ${it.cue ? `<div class="ex-cue">${escapeHtml(it.cue)}</div>` : ""}
+        </div>
+      </div>
+    `;
+  }
 
   function api() {
     return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
@@ -189,6 +226,8 @@
         document.getElementById("exp-tab-body").replaceChildren();
         document.getElementById("exp-tab-tools").replaceChildren();
       }
+      expandedScheduleRow = null;
+      selectedBodyRegion = null;
       editingScheduleRow = null;
       editingConditionRow = null;
       editingBaseVersion = null;
@@ -205,6 +244,11 @@
   const finishPointerOp = CardUI.bindPointer({
     api, busy: () => isModeMorphing, closeMenu: closeContextMenu,
     sync: applyWallpaperSync, toggle: smoothSwitchMode,
+    onDesktopBlur: () => {
+      if (hostState.mode !== "expanded" || isUserEditing()) return;
+      if (Object.keys(intervalDraft).length > 0) return;
+      smoothSwitchMode("compact");
+    },
   });
 
   function nextFrame() { return new Promise((r) => requestAnimationFrame(() => r())); }
@@ -255,19 +299,32 @@
     shell.style.transformOrigin = "";
   }
 
-  async function smoothSwitchMode(targetMode) {
+  async function smoothSwitchMode(targetMode, afterSwitchFn = null) {
     if (isModeMorphing) return;
     const a = api();
-    if (!a) return;
+    if (!a) {
+      if (targetMode && targetMode !== hostState.mode) {
+        hostState.mode = targetMode;
+        applyState(true);
+      }
+      if (afterSwitchFn) afterSwitchFn();
+      return;
+    }
     if (!targetMode) targetMode = hostState.mode === "expanded" ? "compact" : "expanded";
-    if (targetMode === hostState.mode) return;
+    if (targetMode === hostState.mode) {
+      if (afterSwitchFn) afterSwitchFn();
+      return;
+    }
 
     isModeMorphing = true;
     await finishPointerOp();
     pendingHostState = null;
     closeContextMenu();
+    expandedScheduleRow = null;
+    selectedBodyRegion = null;
     editingScheduleRow = null;
     editingConditionRow = null;
+    let switched = false;
     try {
       let origin;
       try {
@@ -291,6 +348,7 @@
 
       if (info.state) mergeHostState(info.state);
       applyState(true);
+      switched = true;
 
       await nextFrame();
       void shell.offsetWidth;
@@ -312,6 +370,56 @@
         pendingHealthData = null;
         window.onHealthData(d);
       }
+      if (switched && afterSwitchFn) afterSwitchFn();
+    }
+  }
+
+  function setExpandedTab(tab) {
+    if (!tab) return;
+    if (activeTab === "settings" && tab !== "settings") api()?.stop_preview();
+    activeTab = tab;
+    editingScheduleRow = null;
+    editingConditionRow = null;
+    editingBaseVersion = null;
+    document.querySelectorAll("#exp-tab-group .seg-btn").forEach((b) =>
+      b.classList.toggle("active", b.dataset.tab === tab)
+    );
+  }
+
+  function expandToTab(tab, afterFn = null) {
+    setExpandedTab(tab);
+    smoothSwitchMode("expanded", () => {
+      if (afterFn) afterFn();
+    });
+  }
+
+  function openTodayScheduleDrawer() {
+    const today = healthData?.today_row;
+    if (!today) return;
+    expandedScheduleRow = today.row;
+    renderExpandedTab();
+    requestAnimationFrame(() => {
+      const target = document.querySelector(`[data-sched-row="${today.row}"]`) || document.querySelector(".sched-drawer");
+      if (target) target.scrollIntoView({ block: "start" });
+    });
+  }
+
+  function focusExerciseMove(moveName) {
+    exFilter = "today";
+    renderExpandedTab();
+    const findCard = () => Array.from(document.querySelectorAll(".ex-visual-card")).find(
+      (el) => el.dataset.moveName === moveName
+    );
+    let card = findCard();
+    if (!card) {
+      exFilter = "all";
+      renderExpandedTab();
+      card = findCard();
+    }
+    if (card) {
+      card.classList.add("is-focus");
+      requestAnimationFrame(() => card.scrollIntoView({ block: "center" }));
+      setTimeout(() => card.classList.remove("is-focus"), 1400);
     }
   }
 
@@ -350,6 +458,27 @@
     if (!row) return;
     const res = await api()?.step_pelvic_count(row.row, row.iso_date, 1, healthData.file_version, row.raw_date_key);
     if (res && !res.ok) showToast(res.error || tr("保存失败", "Save failed"), 3500);
+  });
+
+  document.querySelector(".compact-hero .hero-main")?.addEventListener("click", () => {
+    expandToTab("schedule", openTodayScheduleDrawer);
+  });
+  document.getElementById("compact-plan-card")?.addEventListener("click", (e) => {
+    const moveRow = e.target.closest(".c-move-row");
+    if (moveRow?.dataset.moveName) {
+      expandToTab("exercises", () => focusExerciseMove(moveRow.dataset.moveName));
+    } else {
+      expandToTab("schedule", openTodayScheduleDrawer);
+    }
+  });
+  document.getElementById("compact-timer-card")?.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return;
+    expandToTab("settings");
+  });
+  document.getElementById("compact-alerts-row")?.addEventListener("click", () => {
+    const stats = healthData?.stats || {};
+    const toSchedule = !!(stats.schedule_expiring || healthData?.upcoming_clinic);
+    expandToTab(toSchedule ? "schedule" : "conditions");
   });
 
   document.getElementById("btn-compact-break").addEventListener("click", async () => {
@@ -718,6 +847,7 @@
     } else {
       datePill.textContent = "";
       renderCompact();
+      syncDiagramAnimations();
     }
     renderTrackerOnly();
   }
@@ -727,6 +857,78 @@
     // Strip parenthetical subtitle in compact mode so hero stays clean and bold (full text in tooltip/expanded)
     const stripped = title.replace(/[（(][^）)]*[）)]/g, "").trim();
     return stripped || title;
+  }
+
+  function renderCompactPlanCard(today) {
+    const planCard = document.getElementById("compact-plan-card");
+    const planSub = document.getElementById("compact-plan-sub");
+    const planDur = document.getElementById("compact-plan-dur");
+    const planBody = document.getElementById("compact-plan-body");
+    if (!planCard || !planSub || !planDur || !planBody) return;
+
+    const planSens = today ? (today.plan_sensitive ?? today.any_sensitive) : true;
+    if (!today || planSens) {
+      planCard.hidden = true;
+      planCard.title = "";
+      planBody.replaceChildren();
+      return;
+    }
+
+    const exGroup = (today.ex_group || "").trim();
+    let groupObj = null;
+    let moves = [];
+    if (exGroup) {
+      for (const grp of healthData.exercises || []) {
+        if (grp.sensitive) continue;
+        if ((grp.title || "").includes(exGroup)) {
+          const safeItems = (grp.items || []).filter((it) => !it.sensitive);
+          if (safeItems.length) {
+            groupObj = grp;
+            moves = safeItems;
+            break;
+          }
+        }
+      }
+    }
+
+    const safeDetail = !today.detail_sensitive ? String(today.detail || "").trim() : "";
+    const durText = fmtDur(today.duration_masked || "");
+    planDur.textContent = durText;
+    planCard.title = safeDetail;
+
+    if (moves.length) {
+      const m = String(groupObj.title || "").match(/[（(]([^）)]+)[）)]/);
+      const focus = !isEn() && m ? m[1] : "";
+      planSub.textContent = focus
+        ? `${focus} · ${moves.length} 项`
+        : tr(`今日动作 · ${moves.length} 项`, `Today · ${moves.length} moves`);
+      planBody.innerHTML = moves
+        .map((it) => {
+          const cue = String(it.cue || "").trim();
+          return `
+            <div class="c-move-row" data-move-name="${escapeHtml(it.name)}" title="${escapeHtml(cue || it.name)}">
+              <div class="c-move-top">
+                <span class="c-move-name">${escapeHtml(it.name)}</span>
+                <span class="c-move-spec">${escapeHtml(it.spec || "")}</span>
+              </div>
+              ${cue ? `<div class="c-move-cue">${escapeHtml(cue)}</div>` : ""}
+            </div>
+          `;
+        })
+        .join("");
+      planCard.hidden = false;
+      return;
+    }
+
+    if (safeDetail) {
+      planSub.textContent = tr("今日安排", "Today's Plan");
+      planBody.innerHTML = `<div class="c-plan-detail">${escapeHtml(safeDetail)}</div>`;
+      planCard.hidden = false;
+      return;
+    }
+
+    planCard.hidden = true;
+    planBody.replaceChildren();
   }
 
   function renderCompact() {
@@ -742,6 +944,7 @@
 
     document.getElementById("compact-pelvic-row").setAttribute("aria-disabled", String(!healthData.today_row));
     if (!healthData.ok) {
+      renderCompactPlanCard(null);
       titleEl.textContent = tr("读取失败", "Load Error");
       titleEl.title = healthData.error || "";
       doneBtn.disabled = true;
@@ -777,6 +980,7 @@
       doneIco.textContent = "○";
       doneTxt.textContent = tr("打卡", "Check");
     }
+    renderCompactPlanCard(today);
 
     const count = today ? today.pelvic_count : 0;
     const target = Math.max(1, Math.min(10, today ? today.pelvic_target : 3));
@@ -952,6 +1156,7 @@
     body.dataset.tab = key;
     fillTab();
     body.scrollTop = tabScroll.get(key) || 0;
+    syncDiagramAnimations();
   }
 
   // A delayed write must not close a different row opened in the meantime.
@@ -1002,16 +1207,60 @@
               : (r.note || (masked && r.detail_sensitive ? tr("••••（隐私已遮罩）", "•••• (masked)") : r.detail));
           const canEdit = !masked || !r.any_sensitive;
           const isEditing = canEdit && editingScheduleRow === r.row;
+          const isOpen = !isEditing && expandedScheduleRow === r.row;
           let html = `
-            <div class="sched-row ${r.is_today ? "today" : ""} ${r.done ? "done" : ""}">
+            <div class="sched-row ${r.is_today ? "today" : ""} ${r.done ? "done" : ""} ${isOpen ? "is-open" : ""}" data-sched-row="${r.row}" title="${tr("点击展开当日运动清单与动作简图", "Click to view workout details & diagrams")}">
               <button class="chk-btn ${r.done ? "checked" : ""}" data-file-ver="${escapeHtml(healthData.file_version)}" data-done-row="${r.row}" data-done-val="${r.done ? "1" : "0"}" data-date-key="${escapeHtml(r.raw_date_key)}" title="${tr("勾选完成", "Toggle done")}">${r.done ? "✓" : ""}</button>
               <div class="sched-date">${escapeHtml(r.date)}<span class="wk">${escapeHtml(fmtWeekday(r.weekday))}</span></div>
               <div class="sched-plan" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
               <div class="sched-dur">${escapeHtml(durText)}</div>
               <div class="sched-note" title="${escapeHtml(noteText)}">${escapeHtml(noteText)}</div>
-              <button class="edit-icon-btn" data-edit-sched="${r.row}" data-sens="${r.any_sensitive ? "1" : "0"}" title="${canEdit ? tr("编辑此日安排并写回 Excel", "Edit row & save to Excel") : tr("私密行需先解锁隐私遮罩再编辑", "Unlock privacy mask to edit")}">${canEdit ? `<svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M11.2 2.8l2 2L5.5 12.5 3 13l.5-2.5 7.7-7.7z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>` : `<svg viewBox="0 0 16 16" width="11" height="11" fill="none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>`}</button>
+              <div class="sched-row-end">
+                <span class="sched-chevron" aria-hidden="true">▾</span>
+                <button class="edit-icon-btn" data-edit-sched="${r.row}" data-sens="${r.any_sensitive ? "1" : "0"}" title="${canEdit ? tr("编辑此日安排并写回 Excel", "Edit row & save to Excel") : tr("私密行需先解锁隐私遮罩再编辑", "Unlock privacy mask to edit")}">${canEdit ? `<svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M11.2 2.8l2 2L5.5 12.5 3 13l.5-2.5 7.7-7.7z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>` : `<svg viewBox="0 0 16 16" width="11" height="11" fill="none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>`}</button>
+              </div>
             </div>
           `;
+          if (isOpen) {
+            const planSens = r.plan_sensitive ?? r.any_sensitive;
+            if (masked && planSens) {
+              html += `
+                <div class="sched-drawer">
+                  <div class="sched-drawer-muted">${tr("该日安排含隐私信息，点右上角“隐私遮罩”解锁后可查看完整内容", "Private schedule item — unlock Privacy above to view full details")}</div>
+                </div>
+              `;
+            } else {
+              const safeDetail = (!masked || !r.detail_sensitive) ? String(r.detail || "").trim() : "";
+              const safeNote = (!masked || !r.note_sensitive) ? String(r.note || "").trim() : "";
+              const moves = window.ExerciseDiagrams
+                ? window.ExerciseDiagrams.resolveScheduleMoves(r, healthData.exercises, masked)
+                : [];
+              const metaParts = [title];
+              if (durText && durText !== "—") metaParts.push(durText);
+              metaParts.push(`${masked ? tr("日常放松", "Stretch") : tr("核心放松", "Core Reset")} ${r.pelvic_count}/${r.pelvic_target}`);
+              const extraNote = safeNote && safeNote !== safeDetail
+                ? `<div class="sched-drawer-note">${tr("备注：", "Note: ")}${escapeHtml(safeNote)}</div>`
+                : (masked && r.note_sensitive
+                  ? `<div class="sched-drawer-note muted">${tr("备注已隐私遮罩", "Note hidden by Privacy Mask")}</div>`
+                  : "");
+              const detailBlock = safeDetail
+                ? `<div class="sched-drawer-detail">${escapeHtml(safeDetail)}</div>`
+                : (!moves.length && !extraNote
+                  ? `<div class="sched-drawer-muted">${tr("当日无附加训练要点", "No additional workout notes for this day")}</div>`
+                  : "");
+              const movesBlock = moves.length
+                ? `<div class="ex-visual-grid">${moves.map(renderExerciseVisualCard).join("")}</div>`
+                : "";
+              html += `
+                <div class="sched-drawer">
+                  <div class="sched-drawer-meta">${escapeHtml(metaParts.join(" · "))}</div>
+                  ${detailBlock}
+                  ${extraNote}
+                  ${movesBlock}
+                </div>
+              `;
+            }
+          }
           if (isEditing) {
             html += `
               <div class="inline-editor">
@@ -1046,6 +1295,22 @@
         })
         .join("");
 
+      body.querySelectorAll("[data-sched-row]").forEach((rowEl) => {
+        rowEl.addEventListener("click", (ev) => {
+          if (ev.target.closest("button, input, textarea, select, label, a")) return;
+          const row = Number(rowEl.dataset.schedRow);
+          if (editingScheduleRow === row) return;
+          const opening = expandedScheduleRow !== row;
+          expandedScheduleRow = opening ? row : null;
+          renderExpandedTab();
+          if (opening) {
+            requestAnimationFrame(() => {
+              const drawer = body.querySelector(".sched-drawer");
+              if (drawer) drawer.scrollIntoView({ block: "nearest" });
+            });
+          }
+        });
+      });
       body.querySelectorAll("[data-done-row]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const row = Number(btn.dataset.doneRow);
@@ -1064,6 +1329,7 @@
           }
           const row = Number(btn.dataset.editSched);
           editingScheduleRow = editingScheduleRow === row ? null : row;
+          if (editingScheduleRow !== null) expandedScheduleRow = null;
           editingBaseVersion = editingScheduleRow !== null ? healthData.file_version : null;
           renderExpandedTab();
         });
@@ -1131,24 +1397,28 @@
       const parts = [];
       let hiddenExCount = 0;
       if (exFilter !== "avoid") {
+        const todayMentionedNames = new Set(
+          exFilter === "today" && window.ExerciseDiagrams && healthData.today_row
+            ? window.ExerciseDiagrams.resolveScheduleMoves(healthData.today_row, healthData.exercises, masked).map((m) => m.name)
+            : []
+        );
         (healthData.exercises || []).forEach((g) => {
           if (masked && g.sensitive) { hiddenExCount += g.items.length; return; }
-          if (exFilter === "today" && todayGroup && !g.title.includes(todayGroup)) return;
+          const inTodayGroup = !todayGroup || g.title.includes(todayGroup);
           const visibleItems = g.items.filter((it) => {
             if (masked && it.sensitive) { hiddenExCount += 1; return false; }
+            if (exFilter === "today" && todayGroup && !inTodayGroup) {
+              return todayMentionedNames.has(it.name);
+            }
             return true;
           });
           if (!visibleItems.length) return;
           parts.push(`
             <div class="group-block">
               <div class="group-title"><span class="dot" style="background:var(--c-blue)"></span>${escapeHtml(g.title)}</div>
-              ${visibleItems.map((it) => `
-                <div class="ex-item">
-                  <div class="ex-name">${escapeHtml(it.name)}</div>
-                  <div class="ex-spec">${escapeHtml(it.spec)}</div>
-                  <div class="ex-cue">${escapeHtml(it.cue)}</div>
-                </div>
-              `).join("")}
+              <div class="ex-visual-grid">
+                ${visibleItems.map(renderExerciseVisualCard).join("")}
+              </div>
             </div>
           `);
         });
@@ -1188,31 +1458,52 @@
       document.getElementById("btn-lock-cond")?.addEventListener("click", togglePrivacy);
 
       const conds = healthData.conditions || [];
+      const model = window.BodyMap
+        ? window.BodyMap.buildBodyMapModel(conds, masked)
+        : { regionMap: new Map(), rowMeta: new Map() };
+      if (selectedBodyRegion && !model.regionMap.has(selectedBodyRegion)) {
+        selectedBodyRegion = null;
+      }
+
       const sections = new Map();
       let hiddenCount = 0;
+      const selectedRows = selectedBodyRegion ? new Set(model.regionMap.get(selectedBodyRegion)?.rows || []) : null;
       conds.forEach((c) => {
         if (masked && c.sensitive) { hiddenCount += 1; return; }
+        if (selectedRows && !selectedRows.has(c.row)) return;
         if (!sections.has(c.section)) sections.set(c.section, []);
         sections.get(c.section).push(c);
       });
 
-      const htmlParts = [];
+      const listParts = [];
       for (const [sec, list] of sections.entries()) {
-        htmlParts.push(`<div class="group-block"><div class="group-title">${escapeHtml(localizeSection(sec))}</div>`);
+        listParts.push(`<div class="group-block"><div class="group-title">${escapeHtml(localizeSection(sec))}</div>`);
         list.forEach((c) => {
           const isEd = editingConditionRow === c.row;
-          htmlParts.push(`
-            <div class="cond-card">
+          const meta = model.rowMeta.get(c.row) || { keys: [], severity: "info" };
+          const regionText = window.BodyMap ? window.BodyMap.summarizeRegions(meta.keys, isEn()) : "";
+          const keysAttr = meta.keys.join(",");
+          const dotColor = meta.severity === "danger"
+            ? "var(--c-red)"
+            : (meta.severity === "warn" ? "var(--c-orange)" : "var(--c-blue)");
+          listParts.push(`
+            <div class="cond-card${meta.keys.length ? " has-regions" : ""}${selectedRows?.has(c.row) ? " is-linked" : ""}" data-cond-row="${c.row}" data-cond-regions="${escapeHtml(keysAttr)}">
               <div class="cond-head">
-                <span class="cond-name">${escapeHtml(c.name)}</span>
-                <button class="edit-icon-btn" data-edit-cond="${c.row}" title="${tr("更新身体状况并写回 Excel", "Edit note & save to Excel")}">✎</button>
+                <span class="cond-name-wrap">
+                  ${meta.keys.length ? `<span class="dot" style="background:${dotColor}"></span>` : ""}
+                  <span class="cond-name">${escapeHtml(c.name)}</span>
+                </span>
+                <div class="cond-head-right">
+                  ${regionText ? `<span class="cond-region-tag tone-${meta.severity}">${escapeHtml(regionText)}</span>` : ""}
+                  <button class="edit-icon-btn" data-edit-cond="${c.row}" title="${tr("更新身体状况并写回 Excel", "Edit note & save to Excel")}">✎</button>
+                </div>
               </div>
               <div class="cond-status">${escapeHtml(c.status)}</div>
               <div class="cond-action">${escapeHtml(c.action)}</div>
             </div>
           `);
           if (isEd) {
-            htmlParts.push(`
+            listParts.push(`
               <div class="inline-editor">
                 <div class="editor-field">
                   <label>${tr("现在的情况", "Current Status")} (${escapeHtml(c.name)})</label>
@@ -1233,21 +1524,79 @@
             `);
           }
         });
-        htmlParts.push(`</div>`);
+        listParts.push(`</div>`);
       }
 
       if (masked && hiddenCount > 0) {
-        htmlParts.push(`
+        listParts.push(`
           <div class="masked-card">
             <span>${tr(`另有 ${hiddenCount} 条个人私密健康记录已自动遮罩（收起或重启后自动重新遮罩）`, `${hiddenCount} private health notes masked (auto-relocks on collapse or restart)`)}</span>
             <button id="btn-reveal-inline" class="micro-pill">${tr("显示全部", "Show All")}</button>
           </div>
         `);
       } else if (!masked && healthData.condition_footer) {
-        htmlParts.push(`<div class="cond-card"><div class="cond-action">${escapeHtml(healthData.condition_footer)}</div></div>`);
+        listParts.push(`<div class="cond-card"><div class="cond-action">${escapeHtml(healthData.condition_footer)}</div></div>`);
       }
 
-      body.innerHTML = htmlParts.join("");
+      const mapSvg = window.BodyMap
+        ? window.BodyMap.renderBodyMapSvg(model, { isEn: isEn(), selectedRegion: selectedBodyRegion })
+        : "";
+      const selInfo = selectedBodyRegion && window.BodyMap?.REGIONS[selectedBodyRegion];
+      const selLabel = selInfo ? (isEn() ? selInfo.en : selInfo.zh) : "";
+      const markedCount = model.regionMap.size;
+      const footerLeft = selLabel
+        ? `<span class="bm-sel-chip">${escapeHtml(selLabel)}</span><button id="btn-bm-clear" class="micro-pill">${tr("查看全部", "Show All")}</button>`
+        : `<span class="bm-leg"><span class="dot" style="background:var(--c-red)"></span>${tr("疼痛/发作", "Pain")}</span>
+           <span class="bm-leg"><span class="dot" style="background:var(--c-orange)"></span>${tr("酸紧/体态", "Strain")}</span>`;
+      const footerRight = selLabel
+        ? ""
+        : `<span class="bm-count">${markedCount ? tr(`已圈出 ${markedCount} 处`, `${markedCount} marked`) : tr("暂无标红部位", "All clear")}</span>`;
+
+      body.innerHTML = `
+        <div class="cond-layout">
+          <div class="body-map-panel">
+            <div id="body-map-stage" class="body-map-stage">${mapSvg}</div>
+            <div class="bm-legend">
+              <div class="bm-legend-left">${footerLeft}</div>
+              ${footerRight}
+            </div>
+          </div>
+          <div class="cond-list-pane">${listParts.join("")}</div>
+        </div>
+      `;
+
+      const applyRegionHighlight = (keys) => {
+        const hi = new Set(keys || []);
+        if (selectedBodyRegion) hi.add(selectedBodyRegion);
+        body.querySelectorAll(".bm-hotspot").forEach((el) => {
+          const k = el.dataset.regionKey;
+          el.classList.toggle("is-active", hi.has(k));
+          el.classList.toggle("is-dim", hi.size > 0 && !hi.has(k));
+        });
+      };
+
+      body.querySelectorAll(".bm-hotspot").forEach((el) => {
+        const toggle = () => {
+          const k = el.dataset.regionKey;
+          selectedBodyRegion = selectedBodyRegion === k ? null : k;
+          renderExpandedTab();
+        };
+        el.addEventListener("click", toggle);
+        el.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); }
+        });
+      });
+      document.getElementById("btn-bm-clear")?.addEventListener("click", () => {
+        selectedBodyRegion = null;
+        renderExpandedTab();
+      });
+      body.querySelectorAll(".cond-card[data-cond-regions]").forEach((card) => {
+        const keys = (card.dataset.condRegions || "").split(",").filter(Boolean);
+        if (!keys.length) return;
+        card.addEventListener("mouseenter", () => applyRegionHighlight(keys));
+        card.addEventListener("mouseleave", () => applyRegionHighlight([]));
+      });
+
       document.getElementById("btn-reveal-inline")?.addEventListener("click", togglePrivacy);
       body.querySelectorAll("[data-edit-cond]").forEach((btn) => {
         btn.addEventListener("click", () => {

@@ -7,6 +7,15 @@ import time
 import webview
 
 from desk_core import win32_glass as wg
+from desk_core.stack_layout import (
+    DEFAULT_GAP,
+    are_vertically_stacked,
+    compute_stack_rects,
+    ddl_layout_signature,
+    estimate_ddl_compact_height,
+    estimate_health_compact_heights,
+    health_layout_signature,
+)
 from desk_core.unified_config import OPTIONS, UnifiedConfig
 from desk_core.token import widget_app as token
 from desk_core.health import widget_app as health
@@ -34,6 +43,9 @@ class DeskWidgets:
         self.config = config or UnifiedConfig(defaults=stores["token"].snapshot())
         self.config.save()
         self._settings_lock = threading.RLock()
+        self._layout_lock = threading.RLock()
+        self._layout_timer = None
+        self._last_layout_sig = None
         self._lifecycle = threading.Lock()
         self._quitting = threading.Event()
         self._finished = threading.Event()
@@ -115,6 +127,10 @@ class DeskWidgets:
         card = self.controllers[widget_id]
         self.config.set_visible(widget_id, visible)
         card._invoke_ui(card.apply_visibility, async_call=False)
+        with self._layout_lock:
+            self._last_layout_sig = None
+        if visible:
+            self.schedule_rebalance("visibility")
         self.update_tray_menu()
 
     def peer_rects(self, widget_id, scale):
@@ -188,7 +204,110 @@ class DeskWidgets:
         for name in ("health", "ddl"):
             self.controllers[name].refresh_async(force_wallpaper=True)
 
+    def schedule_rebalance(self, reason="data", delay=None):
+        wait_sec = (0.35 if reason == "mode" else 0.25) if delay is None else delay
+        with self._layout_lock:
+            if self._quitting.is_set():
+                return
+            if self._layout_timer is not None:
+                self._layout_timer.cancel()
+            timer = threading.Timer(wait_sec, self.rebalance_stack, kwargs={"reason": reason})
+            timer.daemon = True
+            self._layout_timer = timer
+            timer.start()
+
+    def _collect_stack_candidates(self):
+        candidates = []
+        for name, module in CARDS.items():
+            if not self.is_widget_visible(name):
+                continue
+            card = self.controllers[name]
+            if not card._ready or not card._hwnd or card.mode != "compact" or card._drag_ctx is not None:
+                return None, None, None
+            if name in ("health", "ddl") and card.latest_data is None:
+                return None, None, None
+            cfg = card.config.snapshot()
+            x, y = cfg.get("x"), cfg.get("y")
+            if x is None or y is None:
+                return None, None, None
+            w, h = int(cfg["compact_width"]), int(cfg["compact_height"])
+            min_h = module.MIN_SIZES["compact"][1]
+            max_h = module.MAX_SIZES["compact"][1]
+            if name == "ddl":
+                ideal_h = estimate_ddl_compact_height(card.latest_data, w, min_h, max_h)
+                comfort_h = ideal_h
+            elif name == "health":
+                ideal_h, comfort_h = estimate_health_compact_heights(card.latest_data, w, min_h, max_h)
+            else:
+                ideal_h = comfort_h = h
+            candidates.append({
+                "id": name, "x": int(x), "y": int(y), "w": w, "h": h,
+                "min_h": min_h, "max_h": max_h, "ideal_h": ideal_h, "max_comfort_h": comfort_h,
+            })
+        if len(candidates) < 2:
+            return None, None, None
+        candidates.sort(key=lambda c: c["y"])
+        if not are_vertically_stacked(candidates):
+            return None, None, None
+        anchor = self.controllers[candidates[0]["id"]]
+        scale = float(anchor._get_scale() or 1.0)
+        wa_phys = wg.get_monitor_work_area_for_window(anchor._hwnd)
+        wa_logical = tuple(v / scale for v in wa_phys)
+        return candidates, wa_logical, scale
+
+    def rebalance_stack(self, reason="data", force=False):
+        """Dynamically fit DDL compact height and give freed vertical space to Health."""
+        with self._layout_lock:
+            self._layout_timer = None
+            if self._quitting.is_set():
+                return False
+            candidates, wa_logical, scale = self._collect_stack_candidates()
+            if not candidates:
+                return False
+            ids = {c["id"] for c in candidates}
+            sig = (
+                tuple(c["id"] for c in candidates),
+                tuple(round(v) for v in wa_logical),
+                round(scale, 3),
+                candidates[0]["x"],
+                candidates[0]["w"],
+                candidates[0]["y"],
+                next((c["h"] for c in candidates if c["id"] == "token"), None),
+                health_layout_signature(self.controllers["health"].latest_data) if "health" in ids else None,
+                ddl_layout_signature(self.controllers["ddl"].latest_data) if "ddl" in ids else None,
+            )
+            if not force and sig == self._last_layout_sig:
+                return False
+            rects = compute_stack_rects(candidates, wa_logical, gap=DEFAULT_GAP)
+            changes = []
+            for c in candidates:
+                cid = c["id"]
+                nx, ny, nw, nh = rects[cid]
+                if (nx, ny, nw, nh) != (c["x"], c["y"], c["w"], c["h"]):
+                    changes.append((cid, c["y"], c["h"], (nx, ny, nw, nh)))
+            # Phase 1: shrink in place to open space; Phase 2: shift downward bottom-first;
+            # Phase 3: expand or shift upward top-first.
+            shrinking = [it for it in changes if it[3][1] == it[1] and it[3][3] < it[2]]
+            moving_down = sorted([it for it in changes if it[3][1] > it[1]], key=lambda it: it[3][1], reverse=True)
+            rest = sorted(
+                [it for it in changes if it not in shrinking and it not in moving_down],
+                key=lambda it: it[3][1],
+            )
+            for cid, _old_y, _old_h, (nx, ny, nw, nh) in shrinking + moving_down + rest:
+                card = self.controllers[cid]
+                card.config.update(x=nx, y=ny, compact_width=nw, compact_height=nh)
+                card.apply_compact_rect(
+                    round(nx * scale), round(ny * scale), round(nw * scale), round(nh * scale), scale
+                )
+            self._last_layout_sig = sig
+            return bool(changes)
+
     def reset_all(self):
+        with self._layout_lock:
+            self._last_layout_sig = None
+            if self._layout_timer is not None:
+                self._layout_timer.cancel()
+                self._layout_timer = None
         for card in self.controllers.values():
             card.reset_geometry()
 
@@ -197,6 +316,10 @@ class DeskWidgets:
             if self._quitting.is_set():
                 return
             self._quitting.set()
+        with self._layout_lock:
+            if self._layout_timer is not None:
+                self._layout_timer.cancel()
+                self._layout_timer = None
 
         def attempt(fn, *args):
             try:

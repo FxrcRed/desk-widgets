@@ -3,7 +3,7 @@
   const controls = "button, input, select, textarea, label, a, [role=button], .top-actions";
   const dragBar = document.getElementById("drag-bar");
 
-  function bindPointer({ api, busy, closeMenu, sync, toggle }) {
+  function bindPointer({ api, busy, closeMenu, sync, toggle, onDesktopBlur }) {
     let active = null, seq = 0, ended = Promise.resolve();
 
     function finish() {
@@ -81,7 +81,11 @@
     dragBar.addEventListener("dblclick", e => {
       if (!e.target.closest(controls)) toggle();
     });
-    window.onWidgetBlur = () => { closeMenu(); finish(); };
+    window.onWidgetBlur = (opts) => {
+      closeMenu();
+      finish();
+      if (opts?.collapseDesktop && onDesktopBlur) onDesktopBlur();
+    };
     return finish;
   }
 

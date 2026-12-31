@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import py_compile
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -180,6 +181,40 @@ class PublicHealthWidgetTests(unittest.TestCase):
         self.assertTrue(self.hs._has_clinic_dept("神经内科"))
         self.assertEqual(self.hs._classify_category("休息（检查改期）"), "rest")
 
+    def test_per_field_privacy_mask_preserves_safe_workout_and_blocks_edit(self):
+        wb = openpyxl.load_workbook(self.path)
+        ws = wb["日程"]
+        ws.append(["2031-01-01", "周三", "力量 A（下肢）", "35 分钟", "徒手深蹲 3×12", "3×5 分钟", "复查私密备注"])
+        wb.save(self.path)
+        wb.close()
+        raw = self.store.load()
+        row = next(r for r in raw["schedule"] if r["iso_date"] == "2031-01-01")
+        self.assertFalse(row["plan_sensitive"])
+        self.assertFalse(row["duration_sensitive"])
+        self.assertFalse(row["detail_sensitive"])
+        self.assertTrue(row["note_sensitive"])
+        self.assertTrue(row["any_sensitive"])
+        masked = self.hs.frontend_data(raw, True)
+        mrow = next(r for r in masked["schedule"] if r["iso_date"] == "2031-01-01")
+        self.assertEqual(mrow["plan"], "力量 A（下肢）")
+        self.assertEqual(mrow["plan_masked"], "力量 A（下肢）")
+        self.assertEqual(mrow["duration"], "35 分钟")
+        self.assertEqual(mrow["duration_masked"], "35 分钟")
+        self.assertEqual(mrow["detail"], "徒手深蹲 3×12")
+        self.assertEqual(mrow["note"], "")
+        self.assertEqual(mrow["ex_group"], "力量 A")
+        # Legacy rows lacking per-field flags must still fail closed.
+        legacy = {k: v for k, v in row.items() if k not in ("plan_sensitive", "duration_sensitive", "detail_sensitive", "note_sensitive")}
+        lm = self.hs.frontend_data({"schedule": [legacy], "today_row": legacy, "upcoming_clinic": None, "conditions": [], "exercises": [], "avoid_list": []}, True)
+        self.assertEqual(lm["today_row"]["plan"], "日常调整")
+        self.assertEqual(lm["today_row"]["duration"], "—")
+        self.assertEqual(lm["today_row"]["detail"], "")
+        self.assertEqual(lm["today_row"]["note"], "")
+        self.assertEqual(lm["today_row"]["ex_group"], "")
+        # Masked edit must remain blocked whenever any_sensitive is True so hidden note cannot be clobbered.
+        api = self.app.JsBridgeApi(self.c)
+        self.assertIn("解锁", api.update_schedule_row(row["row"], "力量 A", "35 分钟", "", False)["error"])
+
     def test_timer_preview_and_audio_engine(self):
         self.advance(4)
         self.assertEqual(self.t.phase, "reminding")
@@ -287,6 +322,135 @@ class PublicHealthWidgetTests(unittest.TestCase):
                 engine2.set_bgm(False)
             finally:
                 engine2.close()
+
+    def test_exercise_diagrams_coverage_schedule_resolution_and_anim_gate(self):
+        script = r"""
+        const assert = require("assert");
+        const D = require(process.argv[1]);
+        const expected = [
+          ["徒手深蹲", "squat"],
+          ["箭步蹲", "lunge"],
+          ["臀桥", "glute_bridge"],
+          ["提踵", "calf_raise"],
+          ["前臂平板支撑", "plank"],
+          ["单腿臀桥", "single_leg_bridge"],
+          ["保加利亚分腿蹲", "bulgarian_split"],
+          ["靠墙静蹲", "wall_sit"],
+          ["山羊挺身", "back_extension"],
+          ["死虫", "dead_bug"],
+          ["跑步机坡度快走", "treadmill_incline"],
+          ["椭圆机（酒店 E3）", "elliptical"],
+          ["户外快走", "outdoor_walk"],
+          ["单车（可选）", "cycling"],
+          ["跪姿髋屈肌拉伸", "hip_flexor_stretch"],
+          ["墙角/门框开胸拉伸", "chest_stretch"],
+          ["靠墙收下巴", "chin_tuck"],
+          ["靠墙天使 / 俯卧 Y-W", "wall_angels"],
+          ["俯卧撑", "push_up"],
+          ["弹力带划船", "band_row"],
+        ];
+        assert.ok(D.KEYS.length >= 18);
+        for (const [name, key] of expected) {
+          assert.strictEqual(D.matchKey(name), key, name);
+          for (const phase of [0, 0.25, 0.5, 0.75]) {
+            const svg = D.renderSvg(name, phase);
+            assert.ok(svg.startsWith("<svg ") && svg.includes(`ex-k-${key}`), name);
+            assert.ok(!svg.includes("NaN") && !svg.includes("undefined"), `${name}@${phase}`);
+            assert.ok(!/https?:\/\//i.test(svg), "must stay 100% local");
+          }
+        }
+        assert.strictEqual(D.matchKey("未知自定义动作"), "default");
+        assert.deepStrictEqual(D.getAnimatorStats(), { running: false, visibleCount: 0 });
+
+        const exercises = [
+          { title: "力量 A（下肢为主）", sensitive: false, items: [
+            { name: "臀桥", spec: "3×15", cue: "", sensitive: false },
+            { name: "前臂平板支撑", spec: "3×25 秒", cue: "", sensitive: false },
+          ]},
+          { title: "力量 B（后链与核心）", sensitive: false, items: [
+            { name: "单腿臀桥", spec: "3×10/腿", cue: "", sensitive: false },
+            { name: "保加利亚分腿蹲", spec: "3×8/腿", cue: "", sensitive: false },
+            { name: "靠墙静蹲", spec: "3×30 秒", cue: "", sensitive: false },
+            { name: "山羊挺身", spec: "3×12", cue: "", sensitive: false },
+            { name: "死虫", spec: "3×10/侧", cue: "", sensitive: false },
+          ]},
+          { title: "体态矫正（零握力）", sensitive: false, items: [
+            { name: "跪姿髋屈肌拉伸", spec: "2×30 秒/侧", cue: "", sensitive: false },
+            { name: "墙角/门框开胸拉伸", spec: "2×30 秒/侧", cue: "", sensitive: false },
+            { name: "靠墙收下巴", spec: "3×10 次", cue: "", sensitive: false },
+            { name: "靠墙天使 / 俯卧 Y-W", spec: "2×10 次", cue: "", sensitive: false },
+          ]},
+          { title: "私密分组", sensitive: true, items: [
+            { name: "私密训练", spec: "3×5", cue: "", sensitive: true },
+          ]},
+        ];
+
+        const strB = D.resolveScheduleMoves({
+          ex_group: "力量 B", plan_sensitive: false, detail_sensitive: false,
+          detail: "酒店零握力版：单腿臀桥、保加利亚分腿蹲、靠墙静蹲、垫上死虫＋开胸与靠墙收下巴；臀桥/死虫全程收肋不塌腰",
+        }, exercises, true);
+        assert.deepStrictEqual(strB.map(x => x.name), [
+          "单腿臀桥", "保加利亚分腿蹲", "靠墙静蹲", "死虫", "墙角/门框开胸拉伸", "靠墙收下巴",
+        ]);
+
+        const restPosture = D.resolveScheduleMoves({
+          ex_group: "", plan_sensitive: false, detail_sensitive: false,
+          detail: "完全不练；做 5 分钟墙角开胸＋靠墙收下巴＋髋屈肌拉伸",
+        }, exercises, true);
+        assert.deepStrictEqual(restPosture.map(x => x.name), [
+          "跪姿髋屈肌拉伸", "墙角/门框开胸拉伸", "靠墙收下巴",
+        ]);
+
+        const maskedClinic = D.resolveScheduleMoves({
+          ex_group: "力量 B", plan_sensitive: true, detail_sensitive: false,
+          detail: "单腿臀桥",
+        }, exercises, true);
+        assert.deepStrictEqual(maskedClinic, []);
+        """
+        subprocess.run(
+            ["node", "-e", script, str(HEALTH_DIR / "ui" / "exercise_diagrams.js")],
+            check=True,
+        )
+        js_src = (HEALTH_DIR / "ui" / "exercise_diagrams.js").read_text(encoding="utf-8")
+        self.assertIn("IntersectionObserver", js_src)
+        self.assertIn("prefers-reduced-motion", js_src)
+
+    def test_body_map_three_view_regions_privacy_and_action_isolation(self):
+        script = r"""
+        const assert = require("assert");
+        const BM = require(process.argv[1]);
+        const sample = [
+          { row: 5, name: "大腿酸胀", status: "双侧，跟练腿臀几天后出现", action: "力量课隔天一次", sensitive: false },
+          { row: 6, name: "右手腱鞘炎", status: "发作中，握力动作疼", action: "减少鼠标点按", sensitive: false },
+          { row: 8, name: "体态（骨盆前倾/头前倾/驼背）", status: "久坐伴随骨盆前倾、脖子前倾与圆肩驼背", action: "右手好转后再加面拉", sensitive: false },
+          { row: 9, name: "私密条目", status: "腹部不适", action: "", sensitive: true },
+          { row: 10, name: "吸烟与饮酒", status: "未知", action: "有就减", sensitive: false },
+        ];
+        // Action column mentioning "右手" on row 8 must NOT falsely circle wrist_r.
+        assert.deepStrictEqual(BM.resolveConditionRegions(sample[2]).sort(), ["neck", "pelvis", "upper_back"]);
+        assert.deepStrictEqual(BM.resolveConditionRegions(sample[1]), ["wrist_r"]);
+        assert.deepStrictEqual(BM.resolveConditionRegions(sample[0]).sort(), ["thigh_l", "thigh_r"]);
+        assert.deepStrictEqual(BM.resolveConditionRegions(sample[4]), []);
+
+        const maskedModel = BM.buildBodyMapModel(sample, true);
+        assert.strictEqual(maskedModel.regionMap.has("abdomen"), false);
+        assert.strictEqual(maskedModel.regionMap.get("wrist_r").severity, "danger");
+        assert.strictEqual(maskedModel.regionMap.get("thigh_l").severity, "warn");
+        assert.strictEqual(maskedModel.regionMap.get("pelvis").severity, "warn");
+
+        const unlockedModel = BM.buildBodyMapModel(sample, false);
+        assert.strictEqual(unlockedModel.regionMap.has("abdomen"), true);
+
+        const svg = BM.renderBodyMapSvg(maskedModel, { isEn: false });
+        assert.ok(svg.includes("正面") && svg.includes("侧面") && svg.includes("背面"));
+        assert.ok(svg.includes('data-region-key="wrist_r"') && svg.includes('data-region-key="pelvis"'));
+        assert.ok(!svg.includes('data-region-key="abdomen"'));
+        assert.ok(!/https?:\/\//i.test(svg));
+        """
+        subprocess.run(
+            ["node", "-e", script, str(HEALTH_DIR / "ui" / "body_map.js")],
+            check=True,
+        )
 
     def test_compile_and_imports(self):
         for source in HEALTH_DIR.rglob("*.py"):

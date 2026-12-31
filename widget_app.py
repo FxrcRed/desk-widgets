@@ -348,9 +348,7 @@ class WidgetController(CardRuntime):
                 self._push_wallpaper_alignment()
 
             def on_deactivate(sender, e):
-                if self._bottom_hook is None:
-                    wg.pin_to_desktop_bottom(self._hwnd)
-                self._push_js("window.onWidgetBlur && window.onWidgetBlur()")
+                self._handle_deactivate()
 
             form.LocationChanged += on_location_changed
             form.SizeChanged += on_size_changed
@@ -604,6 +602,8 @@ class WidgetController(CardRuntime):
         self._refresh_wallpaper()
         if self.tray:
             self.tray.update_menu()
+        if target_mode == "compact" and self.host is not None:
+            self.host.schedule_rebalance("mode")
 
         return {
             "origin": geo["origin"],
@@ -633,6 +633,30 @@ class WidgetController(CardRuntime):
         if os.path.isfile(html_path):
             webbrowser.open(Path(html_path).resolve().as_uri())
         return True
+
+    def apply_compact_rect(self, px: int, py: int, pw: int, ph: int, scale: float):
+        """Apply a managed compact window rect without triggering recursive geometry saves."""
+        if not self._hwnd or self.mode != "compact":
+            return
+        with self._drag_lock:
+            if self._drag_ctx is not None:
+                return
+        self._compact_scale = scale
+        self._compact_home = (int(px), int(py), int(pw), int(ph))
+
+        def _apply():
+            if self._form is None or self._form.IsDisposed or self.mode != "compact":
+                return
+            self._placing_window = True
+            try:
+                self._clear_size_bounds()
+                wg.set_window_bounds(self._hwnd, int(px), int(py), int(pw), int(ph))
+                self._apply_size_bounds("compact")
+            finally:
+                self._placing_window = False
+            self._push_wallpaper_alignment()
+
+        self._invoke_ui(_apply, async_call=False)
 
     def reset_geometry(self):
         with self._drag_lock:
@@ -771,6 +795,30 @@ class JsBridgeApi:
 
     def open_desktop_dashboard(self):
         return self._c.open_desktop_dashboard()
+
+    def apply_compact_rect(self, px: int, py: int, pw: int, ph: int, scale: float):
+        """Apply a managed compact window rect without triggering recursive geometry saves."""
+        if not self._hwnd or self.mode != "compact":
+            return
+        with self._drag_lock:
+            if self._drag_ctx is not None:
+                return
+        self._compact_scale = scale
+        self._compact_home = (int(px), int(py), int(pw), int(ph))
+
+        def _apply():
+            if self._form is None or self._form.IsDisposed or self.mode != "compact":
+                return
+            self._placing_window = True
+            try:
+                self._clear_size_bounds()
+                wg.set_window_bounds(self._hwnd, int(px), int(py), int(pw), int(ph))
+                self._apply_size_bounds("compact")
+            finally:
+                self._placing_window = False
+            self._push_wallpaper_alignment()
+
+        self._invoke_ui(_apply, async_call=False)
 
     def reset_geometry(self):
         return self._c.reset_geometry()

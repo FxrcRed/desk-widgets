@@ -248,11 +248,35 @@ def frontend_data(data, masked):
     def schedule(row):
         if not row or not row.get("any_sensitive"):
             return row
-        title = row["plan_masked"]
-        if title == row["plan"]:
-            title = "日常调整"
-        return dict(row, plan=title, plan_masked=title, duration="—", duration_masked="—",
-                    detail="", note="")
+        # Legacy rows without per-field flags fail closed.
+        plan_sens = row.get("plan_sensitive", True)
+        if plan_sens:
+            # A sensitive/clinic title makes the whole row's details private.
+            title = row["plan_masked"]
+            if title == row["plan"]:
+                title = "日常调整"
+            return dict(
+                row,
+                plan=title,
+                plan_masked=title,
+                duration="—",
+                duration_masked="—",
+                detail="",
+                note="",
+                ex_group="",
+            )
+        dur_sens = row.get("duration_sensitive", True)
+        detail_sens = row.get("detail_sensitive", True)
+        note_sens = row.get("note_sensitive", True)
+        dur = "—" if dur_sens else row["duration"]
+        dur_masked = "—" if dur_sens else row.get("duration_masked", dur)
+        return dict(
+            row,
+            duration=dur,
+            duration_masked=dur_masked,
+            detail="" if detail_sens else row.get("detail", ""),
+            note="" if note_sens else row.get("note", ""),
+        )
 
     def safe(items):
         return [item for item in items if not item["sensitive"]]
@@ -546,10 +570,12 @@ class HealthDataStore:
                         "weekday": weekday,
                         "plan": clean_plan,
                         "plan_masked": _mask_schedule_title(clean_plan),
+                        "plan_sensitive": plan_sens,
                         "done": is_done,
                         "category": category,
                         "duration": duration,
                         "duration_masked": "—" if dur_sens else duration,
+                        "duration_sensitive": dur_sens,
                         "detail": detail,
                         "detail_sensitive": detail_sens,
                         "pelvic_count": max(0, min(pelvic_info["target"], pelvic_count)),

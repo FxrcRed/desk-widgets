@@ -2,60 +2,73 @@
 
 # Desk Widgets
 
-**Pure-local Windows 11 desktop widgets — AI Token analytics, Daily Workout / Stand-Up Break companion, and DDL Countdown / Project Health Alerts.**
+**Pure-local Windows 11 Liquid Glass desktop widgets — AI Token analytics, Daily Workout & Stand-Up companion, and Categorized DDL / Project Health alerts.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0A84FF?style=flat-square&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-30D158?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Engine](https://img.shields.io/badge/Optics-WebGL2%20Liquid%20Glass-38BDF8?style=flat-square)](#liquid-glass--desktop-behavior)
 [![Languages](https://img.shields.io/badge/UI-English%20%7C%20%E4%B8%AD%E6%96%87-AF52DE?style=flat-square)](#controls)
-[![Privacy](https://img.shields.io/badge/Network-Zero%20Requests-5E5CE6?style=flat-square)](#privacy)
+[![Privacy](https://img.shields.io/badge/Network-Zero%20Requests-5E5CE6?style=flat-square)](#privacy--security)
 [![License](https://img.shields.io/badge/License-MIT-FF9F0A?style=flat-square)](./LICENSE)
 
 <br />
 
-<img src="assets/preview-showcase.png" alt="Desk Widgets — Stacked Compact Cards & AI Token Expanded Analytics" width="100%" />
+<img src="assets/preview-showcase.png" alt="Desk Widgets — Dynamic 3-Card Liquid Glass Stack & AI Token Expanded Analytics" width="100%" />
 
-<sub>Compact 252×276 desktop stack & AI Token expanded view rendered with simulated demo data on a synthetic background.</sub>
+<sub>Dynamic 3-card vertical stack (AI Token, tall Daily Health with today's moves, hug-height DDL) alongside AI Token expanded analytics. All screenshots use synthetic demo data on a generated background.</sub>
 
 </div>
+
+---
+
+## Highlights
+
+| Capability | What It Does |
+| :--- | :--- |
+| **WebGL2 Snell Liquid Glass** | Event-driven real-time wallpaper refraction with `18px` continuous squircle corners, zero idle GPU draws, CSS fallback, and **Dark / Light / Clear / Auto** themes. |
+| **Dynamic Vertical Stack** | Single-column cards auto-rebalance vertically: DDL hugs its active deadlines while Daily Health expands into freed vertical space to show today's workout right on the desktop — zero overlap, zero work-area overflow, manual drags/resizes preserved. |
+| **Effortless Expand & Collapse** | Click any card's content area (or double-click its top bar) to expand without overlapping companion widgets; click empty Windows desktop to collapse smoothly back to the compact anchor (auto-skips if you have unsaved edits). |
+| **Single-Process Suite** | All three widgets plus the topmost stand-up popup share one Python process, one Edge WebView2 cache, one **Desk Widgets** tray icon, per-card **EN / 中文** language, and unified Windows auto-start. |
 
 ---
 
 ## Included Widgets
 
-All three widgets share the same native Win11 Per-Pixel Alpha engine: `22px` anti-aliased corners, event-driven WebGL2 wallpaper refraction with a local CSS blur fallback, zero drop shadow, permanently pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, **Dark / Light / Clear / Auto** themes, **English by default** with live **EN / 中文** switching, and shared Windows auto-start.
+### 1. AI Token Analytics (`ui/`, `widget_app.py`)
+- **4-in-1 Local Log Scanner** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and optional **Claude Code** (`~/.claude/projects/`).
+- **True Net Usage & Cache Breakdown** — Separates Prompt Cache reads from net new tokens (`cache_write + new_in + out`) with sub-second incremental refresh, persistent local history, 7D / 14D / 30D / All interactive charts, Top 6 models, and a one-click offline HTML dashboard.
 
-- **Fixed Compact Startup & Non-Overlapping Expansion** — Every widget always starts compact at its saved desktop coordinates (auto-stacking below existing cards). Expanding never overwrites compact positions, detects companion widgets' live windows (or saved config fallbacks) to minimize overlap inside the active monitor work area, and collapses strictly back to the original compact anchor.
+---
 
-### 1. AI Token Widget (Root Directory)
-- **4-in-1 Local Log Analytics** — Aggregates **Codex** (`~/.codex/`), **Antigravity** (`~/.gemini/antigravity/brain/`), **DeepSeek Harness** (`~/.dsh/`), and **Claude Code** (`~/.claude/projects/`, toggleable).
-- **True Net Usage & Cache Breakdown** — Separates Prompt Cache reads from net new tokens (`cache_write + new_in + out`), with sub-second incremental refresh, persistent local history, and a one-click offline HTML dashboard.
-
-### 2. Daily Health & Stand-Up Reminder Widget (`health-widget/`)
+### 2. Daily Health & Stand-Up Break Companion (`health-widget/`)
 
 <div align="center">
-  <img src="assets/preview-health.png" alt="Daily Health & Stand-Up Reminder Widget — Expanded Planner, Compact Card & Break Popup" width="100%" />
+  <img src="assets/preview-health.png" alt="Daily Health — Inline 2D IK Exercise Diagrams, Interactive 3-View Human Body Map & Topmost Stand-Up Reminder" width="100%" />
 </div>
 
-- **Excel-Backed Workout & Habit Tracker** — Reads and safely writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` copied on first run), with pre-write lock checks, atomic file replacement, 20-file rolling auto-backups (never pruned on failed writes), optimistic version checks, formula protection, and a gentle **plan-ending reminder** when 2 or fewer scheduled days remain.
-- **Smart 40m → 5m Stand-Up Break Reminder** — Monitors active computer usage via Win32 `GetLastInputInfo` + lock-screen & sleep detection (including auto-reset if you step away during a snooze). Once 40 active minutes are reached, displays a **top-center topmost non-activating Liquid Glass reminder bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) with explicit two-step confirmation: click **Stand Up** to start the break, and **Resume Timer** when back at your desk.
-- **Built-In Chime Alerts & Seamless Break BGM (Zero Extra Dependencies)** — Uses native Windows `winsound` for soft reminder chimes (`stand_up`, `break_done`, `resume_work`) and a dedicated single-thread `winmm` MCI `waveaudio` engine for a gentle 24-second seamless-looping standing-break ambient pad (`sounds/*.wav`, auto-generated on first launch and freely replaceable with your own `.wav` files). Includes independent **Reminder Sounds** and **Break Music** toggles across Settings, right-click menu, and system tray, plus Settings audition buttons.
-- **Backend-Enforced Session Privacy Mask** — Automatically redacts sensitive schedule notes, appointments, and body-status items on the backend before pushing data to the UI while locked (and blocks edits to sensitive rows until unlocked in expanded view; auto-relocks and clears frontend memory on collapse).
+- **Compact Today's Workout Plan** — When the dynamic stack gives Daily Health extra vertical room, the compact desktop card directly lists today's scheduled exercises and sets/reps. Click any exercise row to jump straight to its diagram, or click the header to open today's drawer.
+- **2D Inverse-Kinematics SVG Exercise Diagrams** — Pure-local joint-skeleton animations covering strength, cardio, and posture drills across Dark / Light / Clear themes. Available both inline inside expandable **Schedule** rows and in the **Exercises** tab, strictly viewport-gated (`IntersectionObserver`, zero idle `rAF` when compact, hidden, or scrolled off-screen).
+- **Interactive 3-View Human Body Map** — The **Body Notes** tab plots non-sensitive (or unlocked) notes onto Front / Side / Back silhouettes, circling problem areas by severity (**Pain** red / **Strain** amber) with bidirectional click-to-filter highlighting.
+- **Safe Excel Sync & Per-Field Privacy Mask** — Reads and writes back to a local `.xlsx` workbook (`examples/daily_plan_demo.xlsx` copied on first run) with pre-write lock checks, atomic replacement, 20-file rolling backups, formula protection, and plan-ending reminders. Per-field backend masking hides sensitive notes while preserving safe workout titles and details, and locks edits on sensitive rows until unlocked in expanded view (auto-relocks on collapse).
+- **Smart 40m → 5m Stand-Up Reminder & Gapless Break Audio** — Tracks active desktop time via Win32 `GetLastInputInfo` plus lock-screen/sleep detection, then pops a **top-center topmost non-activating Liquid Glass bar** (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`). Uses native Windows `winsound` chimes and a zero-dependency WinMM `waveOut` 4-buffer streaming loop for gapless ambient break BGM (`sounds/*.wav`, auto-generated and replaceable), with independent **Reminder Sounds** and **Break Music** toggles plus Settings audition buttons.
 
-### 3. DDL Countdown & Project Health Alert Widget (`ddl-widget/`)
+---
+
+### 3. DDL Countdown & Project Health Alerts (`ddl-widget/`)
 
 <div align="center">
-  <img src="assets/preview-ddl.png" alt="DDL Countdown & Project Health Alert Widget — Expanded Control Center & Compact Cards" width="100%" />
+  <img src="assets/preview-ddl.png" alt="DDL & Project Alerts — Categorized Control Center, Workspace Health Check & Dark/Light/Clear Liquid Glass Themes" width="100%" />
 </div>
 
-- **Dual-Source Deadline Countdown** — Automatically extracts upcoming deadlines from project `HANDOFF.md` files (with guardrails against example dates) and merges them with manually added personal deadlines (`ddl_data.json`, atomic save). Supports inline add/edit/check-off/delete, color-coded urgency pills (`≤3d` / overdue red, `4–7d` orange, `>7d` blue), and one-click restore for hidden auto-synced items.
-- **Silent Zero-Token Project Health Scanner** — Periodically audits your local workspace folders (`CREATE_NO_WINDOW`, zero console flashes, zero network calls) and translates Git & doc bloat metrics into plain everyday alerts: **unsaved changes**, **unbacked remote commits**, and **oversized `HANDOFF.md` (`>80L / 8KB`) or `CLAUDE.md`/`AGENTS.md` (`>120L / 12KB`) notes**. Static asset folders and local-only Git repositories are automatically recognized so they never trigger false alarms, and individual projects can be muted on demand.
-- **One-Click AI Wrap-Up Prompt Copy** — Uses native Win32 `CF_UNICODETEXT` clipboard writing (reliable even from unfocused frameless WebView2 windows) to copy a ready-to-paste bilingual cleanup prompt listing affected projects so you can paste straight into your AI coding assistant.
+- **Categorized Dual-Source Deadlines** — Groups upcoming deadlines cleanly under **Projects & Contests**, **Plans & Credits**, and **General**, merging auto-extracted dates from project `HANDOFF.md` files (with example-date guardrails) and manual entries (`ddl_data.json`, atomic save + 2-second hot-reload for external edits). Includes color-coded urgency pills (`≤3d` / overdue red, `4–7d` orange, `>7d` blue) and one-click restore for hidden auto-synced items.
+- **Silent Zero-Token Workspace Scanner** — Periodically audits local project folders (`CREATE_NO_WINDOW`, zero console flashes) for **unsaved Git changes**, **unpushed remote commits**, and **oversized `HANDOFF.md` (`>80L / 8KB`) or `CLAUDE.md`/`AGENTS.md` (`>120L / 12KB`)**. Automatically distinguishes local-only repos and static asset folders to avoid false alarms, with per-project mute controls.
+- **One-Click AI Wrap-Up Prompt** — Writes a ready-to-paste bilingual cleanup prompt listing affected repos directly to the Windows clipboard via native Win32 `CF_UNICODETEXT` (reliable even from unfocused frameless WebView2 windows).
 
 ---
 
 ## Quick Start
 
-Requires **Windows 11** (pre-installed Edge WebView2) and **Python 3.10+** (3.14+ recommended).
+Requires **Windows 11** (Edge WebView2 pre-installed) and **Python 3.10+** (3.14+ recommended).
 
 ```powershell
 git clone https://github.com/FxrcRed/desk-widgets.git
@@ -65,36 +78,73 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Double-click **`launch_desk_widgets.vbs`** or **`start_desk_widgets.bat`**, or run `python desk_widgets.py`. The original root launchers open the same app. Close any standalone copies before switching.
+Double-click **`launch_desk_widgets.vbs`** or **`start_desk_widgets.bat`**, or run:
 
-All three cards and the reminder share one Python process, one WebView2 cache and one **Desk Widgets** tray icon. Use **Visible Widgets** to hide or restore individual cards. Hiding Health also hides its popup. Quitting from any card exits the suite. Enabling **Launch at Startup** replaces the three legacy Run entries with `DeskWidgets`.
+```powershell
+python desk_widgets.py
+```
 
-- Run offline regression tests with Node.js available for JS syntax checks using `python -B -m unittest discover -s tests -v`.
-- Run `python tests/glass_smoke.py` for the isolated four-window WebView2 check. It uses a synthetic wallpaper and its own temporary profile.
+> Close any standalone copies before switching to the unified suite. Enabling **Launch at Startup** replaces legacy individual Run entries with a single `DeskWidgets` entry.
 
-> Optional env overrides: `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`, `HEALTH_GLASS_WORK_SEC`, `HEALTH_GLASS_BREAK_SEC`, `HEALTH_GLASS_SNOOZE_SEC`, `DDL_GLASS_PROJECTS_ROOT`.
+### Verification
 
-The app saves visibility, the shared glass theme and the tray language in `desk_widgets_config.json`. The initial theme comes from AI Token. Each card saves its own language in `widget_config.json`. Use **Tray Language** for the tray or **Language** under a card for that card. The reminder follows Daily Health. Set `projects_root` in the DDL config and use `ddl-widget/project_aliases.json` for local labels.
+```powershell
+# Offline unit tests (includes Node.js JS syntax checks when Node is on PATH)
+python -B -m unittest discover -s tests -v
 
-Optional `health-widget/local_overrides.json` accepts `excel_path`, `backups_dir`, `state_path` and a `privacy_keywords` list. Relative paths resolve beside that file. The Excel environment variable takes precedence and environment keywords are additive. The optional `clinic_exclusions` list skips exact department matches without disabling keyword masking. Restart to reload overrides. Keep custom state files outside the repository or in ignored locations.
+# Isolated 4-window WebView2 + WebGL2 Liquid Glass smoke test (synthetic wallpaper, temp profile)
+python tests/glass_smoke.py
+```
+
+---
+
+## Liquid Glass & Desktop Behavior
+
+- **Desktop-Pinned Surface** — Native Win11 Per-Pixel Alpha windows pinned to `HWND_BOTTOM`, hidden from Taskbar & `Alt+Tab`, zero drop shadow, continuous `18px` squircle refraction driven by desktop wallpaper coordinates.
+- **Four Shared Glass Modes** — **Dark**, **Light**, **Clear**, and **Auto** (follows Windows app theme), synchronized across all three cards and the stand-up reminder.
+- **Non-Overlapping Layout** — Widgets always start compact at their saved anchors, dynamically rebalance stack height when content changes, expand with peer-window avoidance inside the active monitor work area, and collapse strictly back to their compact anchor.
+
+---
 
 ## Controls
 
-- **Glass Theme** in the tray, card menus and Health settings offers Dark, Light, Clear and Auto. Auto follows the Windows app theme. The top-bar button cycles Dark → Light → Clear.
-- **Drag top bar** to move · **Double-click top bar** to expand / collapse
-- **Drag edges or corners** to resize smoothly in 8 directions (compact min `228×240`)
-- **Right-click**, use the **system tray**, or open **Settings** / **`中文 / EN`** in expanded view to toggle language (defaults to **English**), **Dark / Light / Clear / Auto** glass theme, reminder sounds & break music (with audition), privacy mask, isolated popup preview, geometry reset, and Windows auto-start · **`F5`** to refresh
+| Action | Shortcut / Gesture |
+| :--- | :--- |
+| **Expand compact card** | Click card content area, click top-right expand button, or double-click top bar |
+| **Collapse expanded card** | Click empty Windows desktop, click collapse button, or double-click top bar |
+| **Move / Resize** | Drag top bar to move · Drag any of the 8 edges/corners to resize (min `228×164` Token/Health, `228×148` DDL) |
+| **Cycle Glass Theme** | Click top-bar theme icon (`Dark → Light → Clear`), or select Dark / Light / Clear / Auto in right-click / tray / Settings |
+| **Switch Language** | Click `中文 / EN` in expanded view or card right-click menu (independent per card; tray has its own **Tray Language**) |
+| **Refresh** | Press `F5` or click the refresh icon |
+| **Suite Management** | Right-click any card or the **Desk Widgets** tray icon to show/hide cards, reset geometry, toggle autostart, or quit |
 
-## Privacy
+---
 
-Zero outbound HTTP requests, strict `connect-src 'none'` WebView2 CSP, read-only SQLite access (`?mode=ro`), backend-filtered privacy masking while locked, and all local configs, backups, generated WAVs, personal workbooks, and caches ignored via `.gitignore`.
+## Configuration & Local Overrides
+
+- **Suite & Per-Card Configs** — `desk_widgets_config.json` stores card visibility, shared glass theme, and tray language; each widget saves its own geometry and language in `widget_config.json`.
+- **DDL Workspace Settings** — Set `projects_root` in `ddl-widget/widget_config.json` and optionally map display names in `ddl-widget/project_aliases.json`.
+- **Health Local Overrides (`health-widget/local_overrides.json`, gitignored)** — Optional JSON accepting `excel_path`, `backups_dir`, `state_path`, `privacy_keywords` (additive with env vars), and `clinic_exclusions`. Relative paths resolve beside the file; restart to reload. Keep personal workbooks and state files outside the repository.
+- **Environment Overrides** — `TOKEN_GLASS_ARCHIVE_PATH`, `TOKEN_GLASS_DASHBOARD_HTML`, `HEALTH_GLASS_EXCEL_PATH`, `HEALTH_GLASS_PRIVACY_KEYWORDS`, `HEALTH_GLASS_WORK_SEC`, `HEALTH_GLASS_BREAK_SEC`, `HEALTH_GLASS_SNOOZE_SEC`, `DDL_GLASS_PROJECTS_ROOT`.
+
+---
+
+## Privacy & Security
+
+- **Zero Outbound Network** — Enforced by strict WebView2 CSP (`connect-src 'none'`, `img-src 'self' data:`, `object-src 'none'`).
+- **Read-Only Log Access** — Local SQLite databases are opened strictly read-only (`?mode=ro`).
+- **Backend-Enforced Masking** — Sensitive Health fields are stripped in Python before crossing the JS bridge while locked; unlocking is session-only and clears immediately on collapse.
+- **Clean Git Hygiene** — Personal configs, backups, generated WAVs, workbooks, `local_overrides.json`, and WebView2 caches are excluded via `.gitignore`.
+
+---
 
 ## License
 
-MIT License — see [LICENSE](./LICENSE). The single-surface optics are adapted from [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass/tree/34a4e2a8af3003874159ad4a80c8674e771f8ef0) under its [MIT license](./desk_core/liquid_glass.LICENSE).
+MIT License — see [LICENSE](./LICENSE).  
+Single-surface Snell Liquid Glass optics are adapted from [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass/tree/34a4e2a8af3003874159ad4a80c8674e771f8ef0) under its [MIT license](./desk_core/liquid_glass.LICENSE).
 
 ---
 
 <div align="center">
-  If you find these widgets helpful, please consider giving this repo a ⭐ on GitHub!
+  <sub>If you find Desk Widgets helpful, consider giving the repo a ⭐ on GitHub!</sub>
 </div>

@@ -744,3 +744,212 @@ class LocalFilesTests(unittest.TestCase):
                 if name.endswith(".py"):
                     with self.subTest(source=Path(folder, name)):
                         py_compile.compile(str(Path(folder, name)), cfile=str(root / "check.pyc"), doraise=True)
+
+
+class DynamicStackLayoutTests(unittest.TestCase):
+    def _ddl_data(self, spec):
+        ddls = []
+        for cat, count in spec:
+            for i in range(count):
+                ddls.append({"id": f"{cat}-{i}", "category": cat, "done": False})
+        return {"ddls": ddls}
+
+    def _health_data(self, *, plan_sens=False, ex_group="力量 A", moves=5, detail=""):
+        ex = []
+        if ex_group:
+            ex.append({
+                "title": f"{ex_group}（下肢为主）",
+                "sensitive": False,
+                "items": [{"name": f"m{i}", "spec": "3×12", "cue": "slow", "sensitive": False} for i in range(moves)],
+            })
+        return {
+            "ok": True,
+            "today_row": {
+                "iso_date": "2026-12-31",
+                "plan_sensitive": plan_sens,
+                "detail_sensitive": False,
+                "detail": detail,
+                "ex_group": ex_group,
+                "any_sensitive": plan_sens,
+            },
+            "exercises": ex,
+        }
+
+    def test_ddl_and_health_height_estimates_across_counts(self):
+        from desk_core import stack_layout as sl
+
+        h0 = sl.estimate_ddl_compact_height(self._ddl_data([]), 356, 148, 920)
+        h2 = sl.estimate_ddl_compact_height(self._ddl_data([("project", 2)]), 356, 148, 920)
+        h6 = sl.estimate_ddl_compact_height(self._ddl_data([("billing", 5), ("project", 1)]), 356, 148, 920)
+        h12 = sl.estimate_ddl_compact_height(self._ddl_data([("billing", 8), ("project", 4)]), 356, 148, 920)
+        h2_narrow = sl.estimate_ddl_compact_height(self._ddl_data([("project", 2)]), 252, 148, 920)
+        self.assertLess(h0, 180)
+        self.assertLess(h0, h2)
+        self.assertLess(h2, h6)
+        self.assertLess(h6, 390)
+        self.assertLess(h6, h12)
+        self.assertGreater(h2_narrow, h2)
+
+        masked_h = sl.estimate_health_compact_heights(self._health_data(plan_sens=True), 356, 164, 560)
+        rest_h = sl.estimate_health_compact_heights(self._health_data(ex_group="", moves=0), 356, 164, 560)
+        detail_h = sl.estimate_health_compact_heights(self._health_data(ex_group="", moves=0, detail="快走 30 分钟"), 356, 164, 560)
+        str_h = sl.estimate_health_compact_heights(self._health_data(ex_group="力量 A", moves=5), 356, 164, 560)
+        self.assertEqual(masked_h, (186, 186))
+        self.assertEqual(rest_h, (186, 186))
+        self.assertGreater(detail_h[0], 186)
+        self.assertGreater(str_h[0], 360)
+        self.assertGreater(str_h[1], str_h[0])
+
+    def test_stack_rects_balance_prevent_overlap_and_respect_bounds(self):
+        from desk_core import stack_layout as sl
+
+        wa = (0, 0, 1707, 1019)
+
+        def make_cards(ddl_spec, health_data):
+            d_h = sl.estimate_ddl_compact_height(self._ddl_data(ddl_spec), 356, 148, 920)
+            hi, hc = sl.estimate_health_compact_heights(health_data, 356, 164, 560)
+            return [
+                {"id": "token", "x": 1308, "y": 26, "w": 356, "h": 190, "min_h": 164, "max_h": 560, "ideal_h": 190, "max_comfort_h": 190},
+                {"id": "health", "x": 1308, "y": 228, "w": 356, "h": 186, "min_h": 164, "max_h": 560, "ideal_h": hi, "max_comfort_h": hc},
+                {"id": "ddl", "x": 1308, "y": 426, "w": 356, "h": 570, "min_h": 148, "max_h": 920, "ideal_h": d_h, "max_comfort_h": d_h},
+            ]
+
+        # Baseline: 6 active DDLs (5 billing + 1 project) + Strength A (5 moves)
+        rects = sl.compute_stack_rects(make_cards([("billing", 5), ("project", 1)], self._health_data()), wa)
+        self.assertEqual(rects["token"], (1308, 26, 356, 190))
+        self.assertGreater(rects["health"][3], 360)
+        self.assertLess(rects["ddl"][3], 400)
+        self.assertEqual(rects["health"][1], rects["token"][1] + rects["token"][3] + 12)
+        self.assertEqual(rects["ddl"][1], rects["health"][1] + rects["health"][3] + 12)
+        self.assertLessEqual(rects["ddl"][1] + rects["ddl"][3], wa[3])
+
+        # Few DDLs (1 item): Health caps at comfortable height; DDL shrinks flat
+        few = sl.compute_stack_rects(make_cards([("project", 1)], self._health_data()), wa)
+        self.assertLess(few["ddl"][3], 220)
+        self.assertLessEqual(few["health"][3], 560)
+        self.assertLessEqual(few["ddl"][1] + few["ddl"][3], wa[3])
+
+        # Many DDLs (18 items): Health stays readable dock height, DDL scrolls within work area
+        many = sl.compute_stack_rects(make_cards([("billing", 10), ("project", 8)], self._health_data()), wa)
+        self.assertEqual(many["health"][3], 186)
+        self.assertEqual(many["ddl"][1], many["health"][1] + many["health"][3] + 12)
+        self.assertLessEqual(many["ddl"][1] + many["ddl"][3], wa[3])
+
+        # Rest day + 6 DDLs: neither card stretches empty space
+        rest = sl.compute_stack_rects(make_cards([("billing", 5), ("project", 1)], self._health_data(ex_group="", moves=0)), wa)
+        self.assertEqual(rest["health"][3], 186)
+        self.assertLess(rest["ddl"][3], 400)
+
+        # Short monitor (1280x720)
+        short = sl.compute_stack_rects(make_cards([("billing", 6), ("project", 4)], self._health_data()), (0, 0, 1280, 720))
+        self.assertLessEqual(short["ddl"][1] + short["ddl"][3], 720)
+        self.assertEqual(short["health"][1], short["token"][1] + short["token"][3] + 12)
+        self.assertEqual(short["ddl"][1], short["health"][1] + short["health"][3] + 12)
+
+        # Horizontally separated column must not be treated as a single vertical stack
+        separated = make_cards([("project", 1)], self._health_data())
+        separated[2]["x"] = 600
+        self.assertFalse(sl.are_vertically_stacked(separated))
+
+    def test_host_rebalance_ordering_signature_and_guards(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {"DDL_GLASS_PROJECTS_ROOT": ""}))
+        self.enterContext(patch.object(app.token, "_load_collector_module"))
+        self.enterContext(patch.object(app.health, "SoundEngine"))
+        self.enterContext(patch.object(app.health, "HealthDataStore"))
+        self.enterContext(patch.object(app.ddl, "DdlStore"))
+        self.enterContext(patch.object(wp.WallpaperBlurCache, "ensure_blurred", return_value={"ok": False}))
+        self.enterContext(patch.object(app.wg, "winreg", MagicMock()))
+        self.enterContext(patch.object(app.wg, "user32", MagicMock()))
+        self.enterContext(patch.object(app.wg, "get_monitor_work_area_for_window", return_value=(0, 0, 1707, 1019)))
+        self.enterContext(patch.object(app.wg, "get_dpi_scale", return_value=1.0))
+
+        stores = {name: mod.ConfigStore(str(root / name / "widget_config.json"))
+                  for name, mod in app.CARDS.items()}
+        stores["token"].update(x=1308, y=26, compact_width=356, compact_height=190)
+        stores["health"].update(x=1308, y=228, compact_width=356, compact_height=186)
+        stores["ddl"].update(x=1308, y=426, compact_width=356, compact_height=570, projects_root=str(root))
+        cfg = app.UnifiedConfig(root / "desk_widgets_config.json")
+        host = app.DeskWidgets(cfg, stores)
+        self.addCleanup(host.quit_all)
+
+        order = []
+        for idx, (name, card) in enumerate(host.controllers.items(), 1):
+            card._hwnd = idx
+            card._ready = True
+            card._invoke_ui = lambda fn, **kw: fn()
+            card._form = Mock(IsDisposed=False)
+            card._clear_size_bounds = Mock()
+            card._apply_size_bounds = Mock()
+            card._push_wallpaper_alignment = Mock()
+            card.apply_compact_rect = Mock(side_effect=lambda *args, n=name: order.append((n, args[:4])))
+
+        host.controllers["health"].latest_data = self._health_data(ex_group="力量 A", moves=5)
+        host.controllers["ddl"].latest_data = self._ddl_data([("billing", 5), ("project", 1)])
+
+        self.assertTrue(host.rebalance_stack())
+        # DDL must move downward before Health expands downward to avoid transient overlap.
+        self.assertEqual([o[0] for o in order], ["ddl", "health"])
+        ddl_rect = order[0][1]
+        health_rect = order[1][1]
+        self.assertGreater(health_rect[3], 360)
+        self.assertLess(ddl_rect[3], 400)
+        self.assertEqual(ddl_rect[1], health_rect[1] + health_rect[3] + 12)
+
+        # Unchanged content signature must not override a subsequent manual height resize.
+        order.clear()
+        host.controllers["ddl"].config.update(compact_height=430)
+        self.assertFalse(host.rebalance_stack())
+        self.assertEqual(order, [])
+
+        # Expanded mode pauses rebalancing.
+        host.controllers["ddl"].mode = "expanded"
+        host.controllers["ddl"].latest_data = self._ddl_data([("billing", 1)])
+        self.assertFalse(host.rebalance_stack())
+        host.controllers["ddl"].mode = "compact"
+        self.assertTrue(host.rebalance_stack())
+        self.assertEqual(order[0][0], "ddl")
+
+    def test_deactivate_collapses_expanded_only_on_desktop_focus(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {"DDL_GLASS_PROJECTS_ROOT": ""}))
+        self.enterContext(patch.object(app.token, "_load_collector_module"))
+        self.enterContext(patch.object(app.health, "SoundEngine"))
+        self.enterContext(patch.object(app.health, "HealthDataStore"))
+        self.enterContext(patch.object(app.ddl, "DdlStore"))
+        self.enterContext(patch.object(wp.WallpaperBlurCache, "ensure_blurred", return_value={"ok": False}))
+        self.enterContext(patch.object(app.wg, "winreg", MagicMock()))
+        self.enterContext(patch.object(app.wg, "user32", MagicMock()))
+
+        stores = {name: mod.ConfigStore(str(root / name / "widget_config.json"))
+                  for name, mod in app.CARDS.items()}
+        stores["ddl"].update(projects_root=str(root))
+        host = app.DeskWidgets(app.UnifiedConfig(root / "desk_widgets_config.json"), stores)
+        self.addCleanup(host.quit_all)
+
+        card = host.controllers["health"]
+        card._hwnd = 1
+        card._bottom_hook = Mock()
+        pushed = []
+        card._push_main_js = pushed.append
+
+        # Compact mode: regular blur only, never collapseDesktop
+        card.mode = "compact"
+        with patch.object(app.wg, "is_desktop_foreground", return_value=True):
+            card._handle_deactivate()
+        self.assertEqual(pushed, ["window.onWidgetBlur && window.onWidgetBlur()"])
+
+        # Expanded mode + desktop foreground: triggers collapseDesktop
+        pushed.clear()
+        card.mode = "expanded"
+        with patch.object(app.wg, "is_desktop_foreground", return_value=True):
+            card._handle_deactivate()
+        self.assertIn("window.onWidgetBlur && window.onWidgetBlur({collapseDesktop:true})", pushed)
+
+        # Expanded mode + another app foreground: must NOT collapse
+        pushed.clear()
+        with patch.object(app.wg, "is_desktop_foreground", return_value=False), \
+                patch.object(card, "_launch") as launch:
+            card._handle_deactivate()
+            self.assertEqual(pushed, ["window.onWidgetBlur && window.onWidgetBlur()"])
+            launch.assert_called_once()

@@ -55,6 +55,8 @@ class CardRuntime:
                 return
             self._ready = True
             self.apply_visibility()
+            if self.host is not None:
+                self.host.schedule_rebalance("reveal")
 
         self._invoke_ui(apply, async_call=False)
 
@@ -128,6 +130,33 @@ class CardRuntime:
             error = "开机自启设置失败" if self.config.get("language") == "zh" else "Could not change autostart"
             return {"ok": False, "error": error}
         return self.get_ui_state()
+
+    def _push_blur(self, collapse_desktop=False):
+        arg = "{collapseDesktop:true}" if collapse_desktop else ""
+        script = f"window.onWidgetBlur && window.onWidgetBlur({arg})"
+        push = getattr(self, "_push_main_js", None) or self._push_js
+        push(script)
+
+    def _handle_deactivate(self):
+        if self._bottom_hook is None:
+            self.native.pin_to_desktop_bottom(self._hwnd)
+        self._push_blur(False)
+        if self.mode != "expanded" or self._drag_ctx is not None:
+            return
+        if self.native.is_desktop_foreground():
+            self._push_blur(True)
+            return
+
+        def _recheck():
+            if not self._stop_event.wait(0.05):
+                if (
+                    self.mode == "expanded"
+                    and self._drag_ctx is None
+                    and self.native.is_desktop_foreground()
+                ):
+                    self._push_blur(True)
+
+        self._launch(_recheck, "DesktopBlurCheck")
 
     def _stop_extras(self):
         pass

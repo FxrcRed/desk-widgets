@@ -73,7 +73,7 @@ DEFAULT_CONFIG = {
 }
 
 MIN_SIZES = {
-    "compact": (228, 240),
+    "compact": (228, 148),
     "expanded": (640, 500),
 }
 MAX_SIZES = {

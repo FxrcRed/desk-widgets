@@ -384,9 +384,7 @@ class WidgetController(CardRuntime):
                 self._schedule_geometry_save()
 
             def on_deactivate(sender, e):
-                if self._bottom_hook is None:
-                    wg.pin_to_desktop_bottom(self._hwnd)
-                self._push_main_js("window.onWidgetBlur && window.onWidgetBlur()")
+                self._handle_deactivate()
 
             form.LocationChanged += on_location_changed
             form.SizeChanged += on_size_changed
@@ -903,6 +901,8 @@ class WidgetController(CardRuntime):
         self._invoke_ui(_apply_once, async_call=False)
         if self.tray:
             self.tray.update_menu()
+        if target_mode == "compact" and self.host is not None:
+            self.host.schedule_rebalance("mode")
 
         return {
             "origin": geo["origin"],
@@ -985,6 +985,31 @@ class WidgetController(CardRuntime):
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def apply_compact_rect(self, px: int, py: int, pw: int, ph: int, scale: float):
+        """Apply a managed compact window rect without triggering recursive geometry saves."""
+        if not self._hwnd or self.mode != "compact":
+            return
+        with self._drag_lock:
+            if self._drag_ctx is not None:
+                return
+        self._cancel_geo_timer()
+        rect = (int(px), int(py), int(pw), int(ph))
+
+        def _apply():
+            if self._form is None or self._form.IsDisposed or self.mode != "compact":
+                return
+            self._suppress_geo_save = True
+            try:
+                self._clear_size_bounds()
+                wg.set_window_bounds(self._hwnd, *rect)
+                self._apply_size_bounds("compact")
+                self._compact_rect = rect
+            finally:
+                self._suppress_geo_save = False
+            self._push_wallpaper_alignment(rect[0], rect[1])
+
+        self._invoke_ui(_apply, async_call=False)
+
     def reset_geometry(self):
         with self._drag_lock:
             self._drag_ctx = None
@@ -1023,6 +1048,8 @@ class WidgetController(CardRuntime):
                         self.latest_data = data
                         self._last_today_iso = data.get("today_iso", "")
                         self._push_data()
+                        if self.host is not None:
+                            self.host.schedule_rebalance("health")
             except Exception as exc:
                 _log_error(f"refresh_sync error: {exc}")
             finally:
@@ -1052,6 +1079,8 @@ class WidgetController(CardRuntime):
         # Called with _data_lock held. Only a committed write invalidates an in-flight load.
         self._write_seq += 1
         self.latest_data = data
+        if self.host is not None:
+            self.host.schedule_rebalance("health")
         return {"ok": True, "data": self._push_data()}
 
     def _editable_version(self, section, row, expected):
@@ -1280,6 +1309,31 @@ class JsBridgeApi:
 
     def toggle_autostart(self):
         return self._c.toggle_autostart()
+
+    def apply_compact_rect(self, px: int, py: int, pw: int, ph: int, scale: float):
+        """Apply a managed compact window rect without triggering recursive geometry saves."""
+        if not self._hwnd or self.mode != "compact":
+            return
+        with self._drag_lock:
+            if self._drag_ctx is not None:
+                return
+        self._cancel_geo_timer()
+        rect = (int(px), int(py), int(pw), int(ph))
+
+        def _apply():
+            if self._form is None or self._form.IsDisposed or self.mode != "compact":
+                return
+            self._suppress_geo_save = True
+            try:
+                self._clear_size_bounds()
+                wg.set_window_bounds(self._hwnd, *rect)
+                self._apply_size_bounds("compact")
+                self._compact_rect = rect
+            finally:
+                self._suppress_geo_save = False
+            self._push_wallpaper_alignment(rect[0], rect[1])
+
+        self._invoke_ui(_apply, async_call=False)
 
     def reset_geometry(self):
         return self._c.reset_geometry()
